@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Network
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -23,6 +24,7 @@ import java.net.Socket
 import java.net.URL
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CopyOnWriteArraySet
 import javax.net.ssl.HttpsURLConnection
 
@@ -56,6 +58,9 @@ private class ProxyRelay(private val vpn: VpnService, private val remote: InetSo
     private val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
     @Volatile private var closed = false
     val port get() = server.localPort
+    val connectedSockets = AtomicLong()
+    @Volatile var lastError = ""
+        private set
 
     fun start() {
         pool.execute {
@@ -78,6 +83,8 @@ private class ProxyRelay(private val vpn: VpnService, private val remote: InetSo
         try {
             if (closed || !vpn.protect(upstream)) throw IllegalStateException("Proxy socket protection failed")
             upstream.connect(remote, 12000)
+            connectedSockets.incrementAndGet()
+            lastError = ""
             upstream.tcpNoDelay = true
             client.tcpNoDelay = true
             pool.execute {
@@ -89,7 +96,8 @@ private class ProxyRelay(private val vpn: VpnService, private val remote: InetSo
                 }
             }
             upstream.getInputStream().copyTo(client.getOutputStream())
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (!closed) lastError = e.javaClass.simpleName
             // A failed upstream socket is never replaced with a direct website connection.
         } finally {
             try { client.close() } catch (_: Exception) {}
@@ -173,8 +181,8 @@ class ProxyVpnService : VpnService() {
                 .establish() ?: throw IllegalStateException("VPN permission unavailable")
             tunnel = fd
             if (stopping) return
-            val auth = if (profile.username.isNotEmpty()) Uri.encode(profile.username) + ":" +
-                Uri.encode(profile.password) + "@" else ""
+            val auth = if (profile.username.isNotEmpty()) encodeCredential(profile.username) + ":" +
+                encodeCredential(profile.password) + "@" else ""
             val proxyUrl = profile.protocol.lowercase() + "://" + auth + "127.0.0.1:" + bridge.port
             // JNI API exported by the pinned tun2proxy v0.8.7 Android library.
             val args = "tun2proxy-bin --tun-fd " + fd.fd +
@@ -201,38 +209,94 @@ class ProxyVpnService : VpnService() {
         }
     }
 
+    private fun encodeCredential(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("'", "%27")
+
+    // Use only our own VPN network. Never select the physical network as a fallback.
+    private fun vpnNetwork(cm: ConnectivityManager): Network? {
+        val candidates = listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()
+        return candidates.distinct().firstOrNull { net ->
+            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                cm.getLinkProperties(net)?.linkAddresses?.any {
+                    it.address.hostAddress == "10.73.0.2"
+                } == true
+        }
+    }
+
+    private data class ExitInfo(val ip: String, val country: String)
+
+    private fun checkExit(network: Network, endpoint: String): ExitInfo {
+        val connection = network.openConnection(URL(endpoint), Proxy.NO_PROXY) as HttpsURLConnection
+        try {
+            connection.connectTimeout = 9000
+            connection.readTimeout = 9000
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", if (endpoint.contains("cdn-cgi")) "text/plain" else "application/json")
+            if (connection.responseCode != 200) throw java.io.IOException("HTTP " + connection.responseCode)
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val info = if (endpoint.contains("cdn-cgi")) {
+                val data = body.lineSequence().filter { it.contains('=') }
+                    .associate { it.substringBefore('=') to it.substringAfter('=') }
+                ExitInfo(data["ip"] ?: "", data["loc"] ?: "Unknown")
+            } else {
+                val json = JSONObject(body)
+                if (json.has("success") && !json.optBoolean("success")) throw java.io.IOException("Lookup unavailable")
+                ExitInfo(json.optString("ip"), json.optString("country_code", json.optString("country", "Unknown")))
+            }
+            if (!info.ip.matches(Regex("[0-9a-fA-F:.]{3,45}"))) throw java.io.IOException("Invalid exit address")
+            return info
+        } finally { connection.disconnect() }
+    }
+
     private fun verifyExit() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        // Avoid depending exclusively on system DNS or a single IP information provider.
+        val endpoints = listOf("https://ipinfo.io/json", "https://ipwho.is/",
+            "https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
+        var endpointIndex = 0
+        var lastFailure = "Waiting for Android VPN network"
         while (!stopping) {
             var verified = false
-            for (endpoint in listOf("https://ipinfo.io/json", "https://ipwho.is/")) {
-                if (stopping) return
-                try {
-                    val network = cm.activeNetwork ?: throw IllegalStateException("No active network")
-                    if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true)
-                        throw IllegalStateException("VPN network not active")
-                    val connection = network.openConnection(URL(endpoint), Proxy.NO_PROXY) as HttpsURLConnection
+            val network = vpnNetwork(cm)
+            if (network != null) {
+                for (offset in endpoints.indices) {
+                    if (stopping) return
+                    val index = (endpointIndex + offset) % endpoints.size
                     try {
-                        connection.connectTimeout = 12000
-                        connection.readTimeout = 12000
-                        connection.instanceFollowRedirects = false
-                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                        val ip = json.getString("ip")
-                        val country = json.optString("country_code", json.optString("country", "Unknown"))
-                        if (ip.isBlank()) throw IllegalStateException("No exit IP")
-                        if (!stopping && cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-                            VpnState.publish("Connected", "Proxy IP: " + ip + "\nCountry: " + country, true, false)
+                        val info = checkExit(network, endpoints[index])
+                        // An actual TLS response on the VPN plus a live upstream relay is required.
+                        if (!stopping && vpnNetwork(cm) == network &&
+                            (relay?.connectedSockets?.get() ?: 0L) > 0L) {
+                            endpointIndex = index
+                            VpnState.publish("Connected", "Proxy IP: " + info.ip + "\nCountry: " + info.country, true, false)
                             verified = true
                             break
                         }
-                    } finally { connection.disconnect() }
-                } catch (_: Exception) {}
-            }
+                        lastFailure = "VPN route changed during verification"
+                    } catch (e: Exception) {
+                        // Do not include exception text, URLs, or credentials in the user-visible status.
+                        lastFailure = when (e) {
+                            is java.net.UnknownHostException -> "DNS lookup failed"
+                            is java.net.SocketTimeoutException -> "Proxy request timed out"
+                            is javax.net.ssl.SSLException -> "TLS verification failed"
+                            is java.net.ConnectException -> "Connection refused"
+                            else -> e.javaClass.simpleName
+                        }
+                    }
+                }
+            } else { lastFailure = "Android VPN network is not ready" }
             if (stopping) return
             if (!verified) {
-                VpnState.publish("Reconnecting", "Proxy IP: —\nCountry: —\nVerification unavailable. Retrying; browsing blocked.", false, true)
+                val bridge = relay
+                val count = bridge?.connectedSockets?.get() ?: 0L
+                val diagnostic = if (bridge?.lastError?.isNotEmpty() == true) "Upstream: " + bridge.lastError
+                    else if (count == 0L) "No upstream TCP connection yet"
+                    else "Upstream TCP reached; check authentication and DNS"
+                VpnState.publish("Reconnecting", "Proxy IP: —\nCountry: —\n" +
+                    lastFailure + "\n" + diagnostic + "\nRetrying; browsing blocked.", false, true)
             }
-            try { Thread.sleep(if (verified) 30000L else 5000L) } catch (_: InterruptedException) { return }
+            try { Thread.sleep(if (verified) 20000L else 3000L) } catch (_: InterruptedException) { return }
         }
     }
 

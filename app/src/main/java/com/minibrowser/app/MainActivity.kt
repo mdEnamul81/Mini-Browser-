@@ -24,7 +24,6 @@ class MainActivity : Activity() {
             browser.settings.blockNetworkLoads = !VpnState.online
             if (!VpnState.online) {
                 browser.stopLoading()
-                showHome()
             }
         }
     }
@@ -72,7 +71,7 @@ class MainActivity : Activity() {
                     val uri = request?.url ?: return false
                     if (uri.scheme != "http" && uri.scheme != "https") return true
                     if (!VpnState.online) {
-                        Toast.makeText(this@MainActivity, "Connect a proxy first", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, if (VpnState.busy) "Proxy verification in progress" else "Connect a proxy first", Toast.LENGTH_SHORT).show()
                         return true
                     }
                     return false
@@ -152,7 +151,7 @@ class MainActivity : Activity() {
         .links a{color:white;text-decoration:none;background:#102d58;border:1px solid #087ba8;border-radius:12px;padding:10px 13px;font-size:13px}
         .hint{color:#9bb8d8;font-size:12px;margin-top:30px}
         </style></head><body><div class="wrap"><div class="logo"><div><div class="mark">M</div><h1>Mini</h1><div class="sub">B R O W S E R</div></div></div>
-        <form onsubmit="event.preventDefault();let q=document.getElementById('q').value.trim();if(q)location.href='https://www.google.com/search?q='+encodeURIComponent(q)">
+        <form onsubmit="event.preventDefault();let q=document.getElementById('q').value.trim();if(q){if(/^https?:\\/\\//i.test(q)){location.href=q}else if(/^[^\\s]+\\.[^\\s]+$/.test(q)){location.href='https://'+q}else{location.href='https://www.google.com/search?q='+encodeURIComponent(q)}}">
         <input id="q" placeholder="Search or enter website"><button type="submit">Search</button></form>
         <div class="links"><a href="https://www.google.com">Google</a><a href="https://www.youtube.com">YouTube</a><a href="https://www.facebook.com">Facebook</a><a href="https://mail.google.com">Gmail</a><a href="https://www.instagram.com">Instagram</a></div>
         <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
@@ -223,7 +222,7 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().removeAllCookies(null)
                     Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
                 }
-                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.1")
+                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.4")
                     .setPositiveButton("OK", null).show()
             }
         }.show()

@@ -195,6 +195,7 @@ class ProxyPanel(private val activity: MainActivity) {
             port.setText(p?.port?.toString() ?: "")
             user.setText(p?.username ?: "")
             pass.setText(p?.password ?: "")
+            pass.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             protocolUI(p?.protocol ?: "SOCKS5")
         }
         picker.setOnClickListener {
