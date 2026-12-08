@@ -17,7 +17,7 @@ import android.webkit.*
 class MainActivity : Activity() {
     private lateinit var browser: WebView
     private lateinit var address: EditText
-    private lateinit var progress: ProgressBar
+    private lateinit var pageProgress: ProgressBar
     private val home = "https://www.google.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,20 +35,20 @@ class MainActivity : Activity() {
         }
         bar.addView(TextView(this).apply { text = "🌐"; textSize = 22f; setPadding(0,0,8,0); setTextColor(Color.WHITE) })
         address = EditText(this).apply {
-            hint = "Search or enter website"; textSize = 14f; singleLine = true
+            hint = "Search or enter website"; textSize = 14f; setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_GO; setPadding(12,0,8,0)
             setBackgroundColor(Color.WHITE); setTextColor(Color.BLACK)
             layoutParams = LinearLayout.LayoutParams(0, 48, 1f)
             setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) { navigate(text.toString()); true } else false
+                if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) { navigate(this.text.toString()); true } else false
             }
         }
         bar.addView(address)
         bar.addView(makeButton("Go") { navigate(address.text.toString()) })
         root.addView(bar)
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
-        root.addView(progress, LinearLayout.LayoutParams(-1, 3))
+        pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
+        root.addView(pageProgress, LinearLayout.LayoutParams(-1, 3))
         browser = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -66,8 +66,8 @@ class MainActivity : Activity() {
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, value: Int) {
-                    progress.progress = value
-                    progress.visibility = if (value in 1..99) View.VISIBLE else View.GONE
+                    this@MainActivity.pageProgress.progress = value
+                    this@MainActivity.pageProgress.visibility = if (value in 1..99) View.VISIBLE else View.GONE
                 }
             }
             setDownloadListener { url, agent, disposition, mime, _ ->
