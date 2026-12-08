@@ -254,6 +254,10 @@ class ProxyPanel(private val activity: MainActivity) {
             if (VpnState.busy || VpnState.online) activity.disconnectProxy()
             else readForm()?.let { if (persist(it)) activity.connectProfile(it) }
         }
+        val checkIp = button("Check IP in Browser") { dialog.dismiss(); activity.openIpCheck() }
+        add(checkIp,48)
+        val direct = button("Use Direct Mode") { activity.disconnectProxy() }
+        add(direct,48)
         add(button("Close") { dialog.dismiss() },48)
         val refresh: () -> Unit = {
             val active = VpnState.busy || VpnState.online
@@ -261,6 +265,8 @@ class ProxyPanel(private val activity: MainActivity) {
             status.text = "● " + VpnState.title
             status.setTextColor(if (VpnState.online) Color.rgb(74,222,128) else muted)
             info.text = VpnState.detail
+            direct.visibility = if (VpnState.proxyRequired && !active) android.view.View.VISIBLE else android.view.View.GONE
+            checkIp.isEnabled = VpnState.canBrowse
             listOf(name,host,port,user,pass,socks,http,picker,save,delete,test).forEach {
                 it.isEnabled = !active; it.alpha = if (active) 0.55f else 1f
             }

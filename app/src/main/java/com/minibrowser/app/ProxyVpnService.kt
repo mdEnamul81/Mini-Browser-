@@ -29,13 +29,24 @@ import java.util.concurrent.CopyOnWriteArraySet
 import javax.net.ssl.HttpsURLConnection
 
 object VpnState {
+    @Volatile var proxyRequired = false
+        private set
+    val canBrowse: Boolean get() = online || (!proxyRequired && !busy)
+    fun restore(context: android.content.Context) {
+        proxyRequired = context.getSharedPreferences("browser_mode", 0).getBoolean("proxy_required", false)
+        if (!online && !busy) detail = if (proxyRequired) "Proxy mode: browsing blocked until verified." else "Direct mode: your normal public IP is used."
+    }
+    fun setProxyRequired(context: android.content.Context, value: Boolean) {
+        proxyRequired = value
+        context.getSharedPreferences("browser_mode", 0).edit().putBoolean("proxy_required", value).commit()
+    }
     @Volatile var online = false
         private set
     @Volatile var busy = false
         private set
     @Volatile var title = "Disconnected"
         private set
-    @Volatile var detail = "Browsing blocked until a proxy is verified"
+    @Volatile var detail = "Direct mode: your normal public IP is used."
         private set
     val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val handler = Handler(Looper.getMainLooper())
@@ -131,6 +142,7 @@ private class ProxyRelay(private val vpn: VpnService, private val remote: InetSo
 
 class ProxyVpnService : VpnService() {
     @Volatile private var stopping = false
+    @Volatile private var explicitDisconnect = false
     @Volatile private var worker: Thread? = null
     @Volatile private var relay: ProxyRelay? = null
     @Volatile private var tunnel: ParcelFileDescriptor? = null
@@ -139,9 +151,11 @@ class ProxyVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") {
+            explicitDisconnect = true
             requestStop()
             if (worker?.isAlive != true) {
-                VpnState.publish("Disconnected", "Browsing blocked", false, false)
+                VpnState.setProxyRequired(this, false)
+                VpnState.publish("Disconnected", "Direct mode: your normal public IP is used.", false, false)
                 stopSelf()
             }
             return START_NOT_STICKY
@@ -151,6 +165,8 @@ class ProxyVpnService : VpnService() {
             startForeground(14, notification())
             val profile = ProxyProfile.fromJson(JSONObject(intent?.getStringExtra("profile") ?: error("No profile")))
             stopping = false
+            explicitDisconnect = false
+            VpnState.setProxyRequired(this, true)
             errorMessage = null
             VpnState.publish("Connecting", "Establishing private browser tunnel...", false, true)
             worker = Thread({ runTunnel(profile) }, "MiniBrowser-tunnel").apply { start() }
@@ -212,8 +228,13 @@ class ProxyVpnService : VpnService() {
             tunnel = null
             handler.post {
                 val error = errorMessage
-                VpnState.publish(if (error == null) "Disconnected" else "Error",
-                    error ?: "Browsing blocked", false, false)
+                if (explicitDisconnect) {
+                    VpnState.setProxyRequired(this, false)
+                    VpnState.publish("Disconnected", "Direct mode: your normal public IP is used.", false, false)
+                } else {
+                    VpnState.publish(if (error == null) "Disconnected" else "Error",
+                        error ?: "Proxy mode: browsing blocked until verified.", false, false)
+                }
                 stopForeground(true)
                 stopSelf()
             }
@@ -286,7 +307,7 @@ class ProxyVpnService : VpnService() {
                             val country = if (code.matches(Regex("[A-Z]{2}")) && code != "XX" && code != "T1")
                                 java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH) + " (" + code + ")"
                             else "Unknown"
-                            VpnState.publish("Connected", "Proxy IP: " + info.ip + "\nCountry: " + country, true, false)
+                            VpnState.publish("Connected", "Verified exit IP: " + info.ip + "\nCountry: " + country + "\nChecked: " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH).format(java.util.Date()) + "\nRotating proxies may use different exit IPs for individual websites.", true, false)
                             verified = true
                             break
                         }
