@@ -78,10 +78,17 @@ private class ProxyRelay(private val vpn: VpnService, private val remote: InetSo
     }
 
     private fun forward(client: Socket) {
-        val upstream = Socket()
+        val upstream = Socket(Proxy.NO_PROXY)
         sockets.add(upstream)
         try {
-            if (closed || !vpn.protect(upstream)) throw IllegalStateException("Proxy socket protection failed")
+            if (closed) return
+            // A new Java Socket may not have an initialized native descriptor.
+            // Bind to an ephemeral local port first; do not connect before protect succeeds.
+            upstream.bind(InetSocketAddress(0))
+            if (!vpn.protect(upstream)) {
+                lastError = "Android rejected proxy socket protection"
+                return
+            }
             upstream.connect(remote, 12000)
             connectedSockets.incrementAndGet()
             lastError = ""
@@ -97,7 +104,11 @@ private class ProxyRelay(private val vpn: VpnService, private val remote: InetSo
             }
             upstream.getInputStream().copyTo(client.getOutputStream())
         } catch (e: Exception) {
-            if (!closed) lastError = e.javaClass.simpleName
+            if (!closed) lastError = when (e) {
+                is java.net.SocketTimeoutException -> "Proxy server connection timed out"
+                is java.net.ConnectException -> "Proxy server refused connection"
+                else -> e.javaClass.simpleName
+            }
             // A failed upstream socket is never replaced with a direct website connection.
         } finally {
             try { client.close() } catch (_: Exception) {}
@@ -232,6 +243,7 @@ class ProxyVpnService : VpnService() {
             connection.readTimeout = 9000
             connection.instanceFollowRedirects = false
             connection.useCaches = false
+            connection.setRequestProperty("Connection", "close")
             connection.setRequestProperty("Accept", if (endpoint.contains("cdn-cgi")) "text/plain" else "application/json")
             if (connection.responseCode != 200) throw java.io.IOException("HTTP " + connection.responseCode)
             val body = connection.inputStream.bufferedReader().use { it.readText() }
@@ -252,8 +264,8 @@ class ProxyVpnService : VpnService() {
     private fun verifyExit() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         // Avoid depending exclusively on system DNS or a single IP information provider.
-        val endpoints = listOf("https://ipinfo.io/json", "https://ipwho.is/",
-            "https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
+        val endpoints = listOf("https://ipwho.is/", "https://ipinfo.io/json",
+            "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace")
         var endpointIndex = 0
         var lastFailure = "Waiting for Android VPN network"
         while (!stopping) {
@@ -264,12 +276,17 @@ class ProxyVpnService : VpnService() {
                     if (stopping) return
                     val index = (endpointIndex + offset) % endpoints.size
                     try {
+                        val before = relay?.connectedSockets?.get() ?: 0L
                         val info = checkExit(network, endpoints[index])
                         // An actual TLS response on the VPN plus a live upstream relay is required.
                         if (!stopping && vpnNetwork(cm) == network &&
-                            (relay?.connectedSockets?.get() ?: 0L) > 0L) {
+                            (relay?.connectedSockets?.get() ?: 0L) > before) {
                             endpointIndex = index
-                            VpnState.publish("Connected", "Proxy IP: " + info.ip + "\nCountry: " + info.country, true, false)
+                            val code = info.country.uppercase(java.util.Locale.ROOT)
+                            val country = if (code.matches(Regex("[A-Z]{2}")) && code != "XX" && code != "T1")
+                                java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH) + " (" + code + ")"
+                            else "Unknown"
+                            VpnState.publish("Connected", "Proxy IP: " + info.ip + "\nCountry: " + country, true, false)
                             verified = true
                             break
                         }
@@ -292,7 +309,7 @@ class ProxyVpnService : VpnService() {
                 val count = bridge?.connectedSockets?.get() ?: 0L
                 val diagnostic = if (bridge?.lastError?.isNotEmpty() == true) "Upstream: " + bridge.lastError
                     else if (count == 0L) "No upstream TCP connection yet"
-                    else "Upstream TCP reached; check authentication and DNS"
+                    else "Upstream TCP reached; proxy authentication or HTTPS may have failed"
                 VpnState.publish("Reconnecting", "Proxy IP: —\nCountry: —\n" +
                     lastFailure + "\n" + diagnostic + "\nRetrying; browsing blocked.", false, true)
             }

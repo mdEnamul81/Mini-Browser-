@@ -222,7 +222,7 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().removeAllCookies(null)
                     Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
                 }
-                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.4")
+                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.5")
                     .setPositiveButton("OK", null).show()
             }
         }.show()
