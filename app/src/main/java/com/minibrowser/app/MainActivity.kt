@@ -10,9 +10,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.widget.*
 import android.webkit.*
+import android.widget.*
 
 class MainActivity : Activity() {
     private lateinit var browser: WebView
@@ -22,34 +23,58 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(12, 32, 78)
+        // Keep the app content below Android's status bar; never draw the URL field underneath it.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.statusBarColor = Color.rgb(7, 18, 43)
+        window.navigationBarColor = Color.rgb(7, 18, 43)
+        window.decorView.systemUiVisibility = 0
         buildScreen()
-        browser.loadUrl(home)
+        showHome()
     }
 
     private fun buildScreen() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(4, 12, 30)) }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 6, 8, 6); setBackgroundColor(Color.rgb(12, 32, 78))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(Color.rgb(7, 25, 61))
         }
-        bar.addView(TextView(this).apply { text = "🌐"; textSize = 22f; setPadding(0,0,8,0); setTextColor(Color.WHITE) })
+        bar.addView(TextView(this).apply {
+            text = "🌐"; textSize = 25f; setTextColor(Color.WHITE)
+            setPadding(0, 0, dp(9), 0)
+        })
         address = EditText(this).apply {
-            hint = "Search or enter website"; textSize = 14f; setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_GO; setPadding(12,0,8,0)
-            setBackgroundColor(Color.WHITE); setTextColor(Color.BLACK)
-            layoutParams = LinearLayout.LayoutParams(0, 48, 1f)
+            hint = "Search or enter website"
+            textSize = 15f
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setPadding(dp(12), 0, dp(8), 0)
+            setBackgroundColor(Color.WHITE)
+            setTextColor(Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
             setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) { navigate(this.text.toString()); true } else false
+                if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) {
+                    navigate(text.toString()); true
+                } else false
             }
         }
         bar.addView(address)
-        bar.addView(makeButton("Go") { navigate(address.text.toString()) })
-        root.addView(bar)
+        bar.addView(TextView(this).apply {
+            text = "➜"; textSize = 23f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(12), 0, dp(5), 0)
+            setOnClickListener { navigate(address.text.toString()) }
+        })
+        column.addView(bar)
 
-        pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
-        root.addView(pageProgress, LinearLayout.LayoutParams(-1, 3))
+        pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; visibility = View.GONE
+        }
+        column.addView(pageProgress, LinearLayout.LayoutParams(-1, dp(3)))
+
         browser = WebView(this).apply {
+            setBackgroundColor(Color.rgb(4, 12, 30))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -59,15 +84,18 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
                     return if (uri.scheme == "http" || uri.scheme == "https") false else {
-                        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}; true
+                        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
+                        true
                     }
                 }
-                override fun onPageFinished(view: WebView?, url: String?) { address.setText(url ?: "") }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (url != "about:blank") address.setText(url ?: "")
+                }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, value: Int) {
-                    this@MainActivity.pageProgress.progress = value
-                    this@MainActivity.pageProgress.visibility = if (value in 1..99) View.VISIBLE else View.GONE
+                    pageProgress.progress = value
+                    pageProgress.visibility = if (value in 1..99) View.VISIBLE else View.GONE
                 }
             }
             setDownloadListener { url, agent, disposition, mime, _ ->
@@ -79,24 +107,77 @@ class MainActivity : Activity() {
                         .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                     (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
                     Toast.makeText(this@MainActivity, "Download started", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) { Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show() }
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show()
+                }
             }
         }
-        root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
-        val nav = LinearLayout(this).apply { gravity = Gravity.CENTER; setBackgroundColor(Color.rgb(244,247,252)) }
-        nav.addView(makeButton("‹") { if (browser.canGoBack()) browser.goBack() })
-        nav.addView(makeButton("›") { if (browser.canGoForward()) browser.goForward() })
-        nav.addView(makeButton("⌂") { browser.loadUrl(home) })
-        nav.addView(makeButton("↻") { browser.reload() })
-        nav.addView(makeButton("⋮") { showMenu() })
-        root.addView(nav)
+        column.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(-1, -1))
+
+        // Compact floating shortcut rail, similar to the supplied ANP Browser recording.
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(9, 27, 57))
+                setStroke(dp(1), Color.rgb(0, 190, 255))
+                cornerRadius = dp(16).toFloat()
+            }
+        }
+        val shortcuts = listOf(
+            "⌂\nHome" to { showHome() },
+            "⬇\nDownl..." to { showDownloads() },
+            "◉\nVPN" to { Toast.makeText(this, "VPN settings are not configured", Toast.LENGTH_SHORT).show() },
+            "◎\nProfile" to { showMenu() }
+        )
+        shortcuts.forEach { (label, action) ->
+            rail.addView(TextView(this).apply {
+                text = label; textSize = 10f; gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); setPadding(dp(7), dp(8), dp(7), dp(8))
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(dp(58), dp(53)))
+        }
+        val railParams = FrameLayout.LayoutParams(dp(66), -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+        railParams.rightMargin = dp(3)
+        root.addView(rail, railParams)
         setContentView(root)
     }
 
-    private fun makeButton(label: String, action: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; textSize = 16f; minWidth = 48; setPadding(4,0,4,0)
-        layoutParams = LinearLayout.LayoutParams(0, 48, 1f); setOnClickListener { action() }
+    private fun showHome() {
+        address.setText("")
+        browser.loadDataWithBaseURL("https://www.google.com", homeHtml(), "text/html", "UTF-8", null)
     }
+
+    private fun homeHtml() = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;color:#fff;font-family:Arial,sans-serif;
+        background:radial-gradient(ellipse at 50% 65%,#006b82 0%,#071a3c 42%,#030b20 100%);overflow-x:hidden}
+        .wrap{padding:54px 22px 40px;text-align:center}.logo{width:154px;height:154px;border:2px solid #00c9ff;
+        border-radius:50%;margin:8px auto 22px;display:flex;align-items:center;justify-content:center;
+        box-shadow:0 0 28px #007ca8,inset 0 0 25px #142f77}
+        .mark{font-size:62px;font-weight:bold;color:#8bdcff;text-shadow:0 0 14px #5c4dff}
+        h1{font-size:25px;letter-spacing:4px;margin:0 0 5px} .sub{color:#a8c7e9;letter-spacing:5px;font-size:12px}
+        form{display:flex;margin:30px auto 18px;max-width:520px;background:#f8fbff;border-radius:30px;padding:5px 8px}
+        input{border:0;outline:0;background:transparent;color:#111;padding:12px;font-size:16px;min-width:0;flex:1}
+        button{border:0;border-radius:24px;background:#087de2;color:white;padding:0 18px;font-size:15px}
+        .links{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:20px}
+        .links a{color:white;text-decoration:none;background:#102d58;border:1px solid #087ba8;border-radius:12px;padding:10px 13px;font-size:13px}
+        .hint{color:#9bb8d8;font-size:12px;margin-top:30px}
+        </style></head><body><div class="wrap"><div class="logo"><div><div class="mark">M</div><h1>Mini</h1><div class="sub">B R O W S E R</div></div></div>
+        <form onsubmit="event.preventDefault();let q=document.getElementById('q').value.trim();if(q)location.href='https://www.google.com/search?q='+encodeURIComponent(q)">
+        <input id="q" placeholder="Search or enter website"><button type="submit">Search</button></form>
+        <div class="links"><a href="https://www.google.com">Google</a><a href="https://www.youtube.com">YouTube</a><a href="https://www.facebook.com">Facebook</a><a href="https://mail.google.com">Gmail</a><a href="https://www.instagram.com">Instagram</a></div>
+        <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
+    """.trimIndent()
+
+    private fun showDownloads() {
+        browser.loadDataWithBaseURL(null, "<html><body style='background:#071225;color:white;font-family:Arial;padding:24px'><h2>Downloads</h2><p>Downloaded files are available in your phone's Downloads folder.</p></body></html>", "text/html", "UTF-8", null)
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun navigate(raw: String) {
         val value = raw.trim()
@@ -113,7 +194,7 @@ class MainActivity : Activity() {
         val choices = arrayOf("Home", "Share page", "Clear browsing data", "About")
         android.app.AlertDialog.Builder(this).setTitle("Mini Browser").setItems(choices) { _, i ->
             when (i) {
-                0 -> browser.loadUrl(home)
+                0 -> showHome()
                 1 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"; putExtra(Intent.EXTRA_TEXT, browser.url ?: "")
                 }, "Share page"))
@@ -122,14 +203,19 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().removeAllCookies(null)
                     Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
                 }
-                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.0")
+                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.1")
                     .setPositiveButton("OK", null).show()
             }
         }.show()
     }
 
     @Deprecated("Deprecated in Android API")
-    override fun onBackPressed() { if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else super.onBackPressed() }
+    override fun onBackPressed() {
+        if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else showHome()
+    }
 
-    override fun onDestroy() { if (::browser.isInitialized) browser.destroy(); super.onDestroy() }
+    override fun onDestroy() {
+        if (::browser.isInitialized) browser.destroy()
+        super.onDestroy()
+    }
 }
