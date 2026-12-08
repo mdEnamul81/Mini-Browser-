@@ -205,10 +205,28 @@ class MainActivity : Activity() {
         form{display:flex;margin:30px auto 18px;max-width:520px;background:#f8fbff;border-radius:30px;padding:5px 8px}
         input{border:0;outline:0;background:transparent;color:#111;padding:12px;font-size:16px;min-width:0;flex:1}
         button{border:0;border-radius:24px;background:#087de2;color:white;padding:0 18px;font-size:15px}
+        .shortcuts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-width:420px;margin:25px auto 0}
+        .shortcut{display:flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;color:#e5efff;font-size:clamp(10px,2.9vw,12px);white-space:nowrap;min-width:0}
+        .shortcut-icon{display:flex;align-items:center;justify-content:center;width:46px;height:46px;max-width:100%;border-radius:14px;background:#f8fbff;box-shadow:0 3px 12px #020c20a0}
+        .shortcut-icon svg{width:28px;height:28px;display:block}
+        .shortcut:active .shortcut-icon{transform:scale(.94)}
+        .shortcut:focus-visible{outline:2px solid #00c9ff;border-radius:10px}
         .hint{color:#9bb8d8;font-size:12px;margin-top:30px}
         </style></head><body><div class="wrap"><div class="logo"><div><div class="mark">M</div><h1>Mini</h1><div class="sub">BROWSER</div></div></div>
         <form onsubmit="event.preventDefault();let q=document.getElementById('q').value.trim();if(q)location.href='mini://search?q='+encodeURIComponent(q)">
         <input id="q" type="text" enterkeyhint="go" autocomplete="off" placeholder="Search or enter URL"><button type="submit">Search</button></form>
+        <div class="shortcuts" aria-label="Website shortcuts">
+          <a class="shortcut" href="https://www.google.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#4285F4" d="M43.61 24.46c0-1.37-.12-2.69-.35-3.96H24v7.49h11a9.4 9.4 0 0 1-4.08 6.17v5.19h6.61c3.87-3.56 6.08-8.81 6.08-14.89z"/>
+            <path fill="#34A853" d="M24 44c5.51 0 10.13-1.83 13.51-4.96l-6.61-5.19c-1.84 1.23-4.2 1.96-6.9 1.96-5.31 0-9.82-3.59-11.43-8.42H5.74v5.32A20 20 0 0 0 24 44z"/>
+            <path fill="#FBBC05" d="M12.57 27.39a12 12 0 0 1 0-6.78v-5.32H5.74a20 20 0 0 0 0 17.42z"/>
+            <path fill="#EA4335" d="M24 12.19c3 0 5.69 1.03 7.81 3.04l5.86-5.86A19.17 19.17 0 0 0 24 4 20 20 0 0 0 5.74 15.29l6.83 5.32C14.18 15.78 18.69 12.19 24 12.19z"/>
+          </svg></span><span>Google</span></a>
+          <a class="shortcut" href="https://www.youtube.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="9" width="44" height="30" rx="9" fill="#FF0033"/><path d="M20 16.5 33 24 20 31.5z" fill="white"/></svg></span><span>YouTube</span></a>
+          <a class="shortcut" href="https://www.facebook.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#0866FF"/><path d="M27.5 46V28h6l.9-7h-6.9v-4.4c0-2 .6-3.4 3.5-3.4h3.7V7.1c-.6-.1-2.8-.3-5.4-.3-5.4 0-9.1 3.3-9.1 9.3V21h-6.1v7h6.1v18z" fill="white"/></svg></span><span>Facebook</span></a>
+          <a class="shortcut" href="https://mail.google.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M4 13 12 19V39H6a2 2 0 0 1-2-2z"/><path fill="#34A853" d="M36 19 44 13V37a2 2 0 0 1-2 2h-6z"/><path fill="#EA4335" d="M12 10 24 19 36 10V20L24 29 12 20z"/><path fill="#C5221F" d="M4 13V11c0-4 4-5 7-3l1 2v10z"/><path fill="#FBBC04" d="m36 10 1-2c3-2 7-1 7 3v2l-8 7z"/></svg></span><span>Gmail</span></a>
+          <a class="shortcut" href="https://www.instagram.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="ig" cx="25%" cy="100%" r="120%"><stop stop-color="#FEDA75"/><stop offset=".35" stop-color="#FA7E1E"/><stop offset=".62" stop-color="#D62976"/><stop offset="1" stop-color="#4F5BD5"/></radialGradient></defs><rect x="2" y="2" width="44" height="44" rx="13" fill="url(#ig)"/><rect x="11" y="11" width="26" height="26" rx="8" fill="none" stroke="white" stroke-width="3"/><circle cx="24" cy="24" r="6.5" fill="none" stroke="white" stroke-width="3"/><circle cx="33" cy="15.5" r="1.8" fill="white"/></svg></span><span>Instagram</span></a>
+        </div>
         <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
     """.trimIndent()
 
@@ -320,7 +338,7 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().removeAllCookies(null)
                     Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
                 }
-                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.7")
+                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.8")
                     .setPositiveButton("OK", null).show()
             }
         }.show()
