@@ -1,0 +1,4 @@
+# Mini Browser proxy beta
+The Android build includes tun2proxy v0.8.7; the GitHub Actions workflow downloads the official archive and verifies SHA-256 before packaging its shared libraries. For a local build extract the four ABI .so files to app/src/main/jniLibs/<ABI>/libtun2proxy.so.
+
+VPN is limited to the Mini Browser package; the configured upstream proxy transport uses protected sockets. Profile storage uses Android Keystore AES-GCM. WebView network access is disabled until an HTTPS exit-IP check over the VPN succeeds. External downloads are blocked in this beta because Android DownloadManager may run outside the app's tunnel. Geolocation requests are denied. TCP reachability is not proof of working proxy authentication. UDP/QUIC and reconnection/leak behavior need real-device testing. No guarantee of anonymity. Never commit proxy credentials.

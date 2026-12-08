@@ -21,6 +21,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Fetch pinned tun2proxy Android libraries
+        run: |
+          curl --fail --location --retry 3 -o /tmp/tun2proxy.zip https://github.com/tun2proxy/tun2proxy/releases/download/v0.8.7/tun2proxy-android-libs.zip
+          echo "e85d311ade195fe90d6b018585bb86f2f0d8c5ec61f52603b016a6a5d78c6cc4  /tmp/tun2proxy.zip" | sha256sum -c -
+          unzip -q /tmp/tun2proxy.zip '*/libtun2proxy.so' -d /tmp/tun2proxy
+          mkdir -p app/src/main/jniLibs
+          cp -R /tmp/tun2proxy/tun2proxy-android-libs/* app/src/main/jniLibs/
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK

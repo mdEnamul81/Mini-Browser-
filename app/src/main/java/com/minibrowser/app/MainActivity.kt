@@ -8,7 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.provider.Settings
+import android.net.VpnService
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -18,6 +18,16 @@ import android.widget.*
 class MainActivity : Activity() {
     private lateinit var browser: WebView
     private lateinit var pageProgress: ProgressBar
+    private var pendingProfile: ProxyProfile? = null
+    private val vpnListener: () -> Unit = {
+        if (::browser.isInitialized) {
+            browser.settings.blockNetworkLoads = !VpnState.online
+            if (!VpnState.online) {
+                browser.stopLoading()
+                showHome()
+            }
+        }
+    }
     private val home = "https://www.google.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +38,8 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(7, 18, 43)
         window.decorView.systemUiVisibility = 0
         buildScreen()
+        VpnState.listeners.add(vpnListener)
+        browser.settings.blockNetworkLoads = !VpnState.online
         showHome()
     }
 
@@ -49,6 +61,8 @@ class MainActivity : Activity() {
         browser = WebView(this).apply {
             setBackgroundColor(Color.rgb(4, 12, 30))
             settings.javaScriptEnabled = true
+            settings.setGeolocationEnabled(false)
+            settings.blockNetworkLoads = !VpnState.online
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.useWideViewPort = true
@@ -56,32 +70,32 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    return if (uri.scheme == "http" || uri.scheme == "https") false else {
-                        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
-                        true
+                    if (uri.scheme != "http" && uri.scheme != "https") return true
+                    if (!VpnState.online) {
+                        Toast.makeText(this@MainActivity, "Connect a proxy first", Toast.LENGTH_SHORT).show()
+                        return true
                     }
+                    return false
                 }
-                override fun onPageFinished(view: WebView?, url: String?) {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    if (!VpnState.online && request?.url?.scheme in listOf("http", "https")) {
+                        return WebResourceResponse("text/plain", "UTF-8", 403, "Proxy required",
+                            emptyMap(), java.io.ByteArrayInputStream("Connect a proxy first.".toByteArray()))
+                    }
+                    return null
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+                    callback?.invoke(origin, false, false)
+                }
                 override fun onProgressChanged(view: WebView?, value: Int) {
                     pageProgress.progress = value
                     pageProgress.visibility = if (value in 1..99) View.VISIBLE else View.GONE
                 }
             }
-            setDownloadListener { url, agent, disposition, mime, _ ->
-                try {
-                    val name = URLUtil.guessFileName(url, disposition, mime)
-                    val req = DownloadManager.Request(Uri.parse(url)).addRequestHeader("User-Agent", agent)
-                        .setMimeType(mime).setTitle(name)
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                    (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                    Toast.makeText(this@MainActivity, "Download started", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show()
-                }
+            setDownloadListener { _, _, _, _, _ ->
+                Toast.makeText(this@MainActivity, "External downloads disabled in proxy-only mode", Toast.LENGTH_LONG).show()
             }
         }
         column.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -101,13 +115,7 @@ class MainActivity : Activity() {
         val shortcuts = listOf(
             "⌂\nHome" to { showHome() },
             "⬇\nDownl..." to { showDownloads() },
-            "◉\nVPN" to {
-                try {
-                    startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
-                } catch (_: Exception) {
-                    Toast.makeText(this, "VPN settings are unavailable on this device", Toast.LENGTH_SHORT).show()
-                }
-            },
+            "◉\nVPN" to { ProxyPanel(this).show() },
             "◎\nProfile" to { showMenu() }
         )
         shortcuts.forEach { (label, action) ->
@@ -124,7 +132,7 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
-        browser.loadDataWithBaseURL("https://www.google.com", homeHtml(), "text/html", "UTF-8", null)
+        browser.loadDataWithBaseURL(null, homeHtml(), "text/html", "UTF-8", null)
     }
 
     private fun homeHtml() = """
@@ -150,6 +158,41 @@ class MainActivity : Activity() {
         <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
     """.trimIndent()
 
+    fun connectProfile(profile: ProxyProfile) {
+        if (VpnState.busy || VpnState.online) return
+        val permission = VpnService.prepare(this)
+        if (permission != null) {
+            pendingProfile = profile
+            startActivityForResult(permission, 101)
+        } else launchProxy(profile)
+    }
+
+    @Deprecated("Android VPN permission result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 101) {
+            val profile = pendingProfile
+            pendingProfile = null
+            if (resultCode == RESULT_OK && profile != null) launchProxy(profile)
+        }
+    }
+
+    private fun launchProxy(profile: ProxyProfile) {
+        VpnState.publish("Connecting", "Starting VPN service...", false, true)
+        try {
+            val intent = Intent(this, ProxyVpnService::class.java).putExtra("profile", profile.json().toString())
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        } catch (_: Exception) {
+            VpnState.publish("Error", "Could not start VPN service", false, false)
+        }
+    }
+
+    fun disconnectProxy() {
+        VpnState.publish("Disconnecting", "Browsing blocked", false, true)
+        try { startService(Intent(this, ProxyVpnService::class.java).setAction("STOP")) }
+        catch (_: Exception) { VpnState.publish("Disconnected", "Browsing blocked", false, false) }
+    }
+
     private fun showDownloads() {
         browser.loadDataWithBaseURL(null, "<html><body style='background:#071225;color:white;font-family:Arial;padding:24px'><h2>Downloads</h2><p>Downloaded files are available in your phone's Downloads folder.</p></body></html>", "text/html", "UTF-8", null)
     }
@@ -164,7 +207,7 @@ class MainActivity : Activity() {
             value.contains(" ") || !value.contains(".") -> "https://www.google.com/search?q=" + Uri.encode(value)
             else -> "https://$value"
         }
-        browser.loadUrl(target)
+        if (VpnState.online) browser.loadUrl(target) else Toast.makeText(this, "Connect a proxy first", Toast.LENGTH_SHORT).show()
     }
 
     private fun showMenu() {
@@ -192,6 +235,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        VpnState.listeners.remove(vpnListener)
         if (::browser.isInitialized) browser.destroy()
         super.onDestroy()
     }
