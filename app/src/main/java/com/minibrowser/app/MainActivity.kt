@@ -22,7 +22,8 @@ class MainActivity : Activity() {
     private var lastBrowseAllowed = true
     private var lastProxyMode = false
     private lateinit var modeLabel: TextView
-    private val profilePrefs by lazy { getSharedPreferences("profile_display", MODE_PRIVATE) }
+    private val displayProfiles by lazy { BrowserDisplayProfiles(this) }
+    private val profilePrefs get() = displayProfiles.displayPrefs()
     private val vpnListener: () -> Unit = {
         if (::browser.isInitialized) {
             val allowed = VpnState.canBrowse
@@ -369,6 +370,32 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancel") { _, _ -> showMenu() }.show()
     }
 
+    private fun editProfileName(create: Boolean, parent: android.app.Dialog) {
+        val input = EditText(this).apply {
+            hint = "Profile name"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(60))
+            if (!create) setText(displayProfiles.active.name)
+        }
+        val editor = android.app.AlertDialog.Builder(this)
+            .setTitle(if (create) "Create New Profile" else "Rename Profile")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null).create()
+        editor.setOnShowListener {
+            editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text.toString()
+                val ok = if (create) displayProfiles.create(name) else displayProfiles.rename(name)
+                if (!ok) input.error = "Enter a name (maximum 50 profiles)"
+                else {
+                    applyDisplaySettings()
+                    editor.dismiss(); parent.dismiss(); showMenu()
+                }
+            }
+        }
+        editor.show()
+    }
+
     private fun showMenu() {
         val bg = Color.rgb(11,17,36)
         val cyan = Color.rgb(52,193,243)
@@ -392,6 +419,45 @@ class MainActivity : Activity() {
             body.addView(v,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin = dp(8) })
         }
         body.addView(label("Profile Settings",25f,cyan))
+        body.addView(label("Browser Profiles",18f,cyan))
+        body.addView(label("Active profile: " + displayProfiles.active.name,16f,Color.WHITE))
+        val localId = label("Browser Profile ID:\n" + displayProfiles.active.id,14f,Color.WHITE)
+        localId.setTextIsSelectable(true)
+        body.addView(localId)
+        body.addView(label("Local display preferences only. Profiles share website sessions and do not change phone identifiers, browser fingerprints, network identity or cookies."))
+        action("Create New Profile") { editProfileName(true,dialog) }
+        action("Switch Profile") {
+            val profiles = displayProfiles.all()
+            android.app.AlertDialog.Builder(this).setTitle("Switch Profile")
+                .setSingleChoiceItems(profiles.map { it.name }.toTypedArray(),
+                    profiles.indexOfFirst { it.key == displayProfiles.active.key }) { d,i ->
+                    displayProfiles.switchTo(profiles[i].key)
+                    applyDisplaySettings()
+                    d.dismiss(); dialog.dismiss(); showMenu()
+                }.setNegativeButton("Cancel",null).show()
+        }
+        action("Rename Profile") { editProfileName(false,dialog) }
+        action("Generate New Profile ID") {
+            android.app.AlertDialog.Builder(this).setTitle("Change local profile ID?")
+                .setMessage("Only the local label ID changes. Existing website sessions and settings stay the same.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Generate") { _,_ ->
+                    displayProfiles.regenerateId()
+                    localId.text = "Browser Profile ID:\n" + displayProfiles.active.id
+                    Toast.makeText(this,"Local profile ID saved",Toast.LENGTH_SHORT).show()
+                }.show()
+        }
+        action("Delete Profile") {
+            if (displayProfiles.all().size <= 1) {
+                Toast.makeText(this,"Keep at least one profile",Toast.LENGTH_SHORT).show()
+            } else android.app.AlertDialog.Builder(this).setTitle("Delete this display profile?")
+                .setMessage("Only this profile's saved display preferences will be removed.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
+                    displayProfiles.deleteActive()
+                    applyDisplaySettings()
+                    dialog.dismiss(); showMenu()
+                }.show()
+        }
+        body.addView(label("Changes are saved automatically."))
         body.addView(label("Connection",18f,cyan))
         val connection = label(VpnState.title + "\n" + VpnState.detail)
         body.addView(connection)
@@ -485,7 +551,7 @@ class MainActivity : Activity() {
                     type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
                 },"Share page"))
         }
-        body.addView(label("Mini Browser 1.9",13f))
+        body.addView(label("Mini Browser 2.0",13f))
         action("Close") { dialog.dismiss() }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
