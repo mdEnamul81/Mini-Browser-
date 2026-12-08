@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private var lastBrowseAllowed = true
     private var lastProxyMode = false
     private lateinit var modeLabel: TextView
+    private val profilePrefs by lazy { getSharedPreferences("profile_display", MODE_PRIVATE) }
     private val vpnListener: () -> Unit = {
         if (::browser.isInitialized) {
             val allowed = VpnState.canBrowse
@@ -52,6 +53,8 @@ class MainActivity : Activity() {
         lastBrowseAllowed = VpnState.canBrowse
         lastProxyMode = VpnState.proxyRequired
         buildScreen()
+        applyDisplaySettings()
+        if (profilePrefs.getBoolean("clear_local_on_exit", false)) clearLocalHistory()
         VpnState.listeners.add(vpnListener)
         browser.settings.blockNetworkLoads = !VpnState.canBrowse
         updateModeLabel()
@@ -325,23 +328,174 @@ class MainActivity : Activity() {
         else Toast.makeText(this, "Proxy not verified; browsing blocked", Toast.LENGTH_SHORT).show()
     }
 
+    private fun applyDisplaySettings() {
+        if (!::browser.isInitialized) return
+        val wide = profilePrefs.getBoolean("wide_layout", false)
+        browser.settings.useWideViewPort = true
+        browser.settings.loadWithOverviewMode = wide
+        browser.settings.builtInZoomControls = wide
+        browser.settings.displayZoomControls = false
+        browser.settings.textZoom = profilePrefs.getInt("text_zoom", 100).coerceIn(75, 150)
+        // Display settings only. Do not override device identifiers or user agent.
+    }
+
+    private fun clearLocalHistory() {
+        if (::browser.isInitialized) {
+            browser.clearHistory()
+            browser.clearCache(true)
+            browser.clearFormData()
+        }
+    }
+
+    private fun profileLocale(): java.util.Locale =
+        java.util.Locale.forLanguageTag(profilePrefs.getString("clock_language", "en") ?: "en")
+
+    private fun profileClock(): String {
+        val id = profilePrefs.getString("clock_zone", "System") ?: "System"
+        val zone = if (id == "System") java.util.TimeZone.getDefault() else java.util.TimeZone.getTimeZone(id)
+        val fmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy  HH:mm z", profileLocale())
+        fmt.timeZone = zone
+        return fmt.format(java.util.Date()) + "\nDisplay zone: " + zone.id
+    }
+
+    private fun chooseDisplayZone() {
+        val ids = listOf("System") + java.util.TimeZone.getAvailableIDs().filter { it.contains('/') }.sorted()
+        val current = profilePrefs.getString("clock_zone", "System")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Time Zone (display only)")
+            .setSingleChoiceItems(ids.toTypedArray(), ids.indexOf(current).coerceAtLeast(0)) { d, i ->
+                profilePrefs.edit().putString("clock_zone", ids[i]).apply()
+                d.dismiss(); showMenu()
+            }.setNegativeButton("Cancel") { _, _ -> showMenu() }.show()
+    }
+
     private fun showMenu() {
-        val choices = arrayOf("Home", "Share page", "Clear browsing data", "About")
-        android.app.AlertDialog.Builder(this).setTitle("Mini Browser").setItems(choices) { _, i ->
-            when (i) {
-                0 -> showHome()
-                1 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, browser.url ?: "")
-                }, "Share page"))
-                2 -> {
-                    browser.clearHistory(); browser.clearCache(true)
-                    CookieManager.getInstance().removeAllCookies(null)
-                    Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
+        val bg = Color.rgb(11,17,36)
+        val cyan = Color.rgb(52,193,243)
+        val muted = Color.rgb(170,184,208)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20),dp(18),dp(20),dp(24))
+            setBackgroundColor(bg)
+        }
+        fun label(t: String, size: Float = 14f, color: Int = muted): TextView =
+            TextView(this).apply { text = t; textSize = size; setTextColor(color); setPadding(0,dp(8),0,dp(8)) }
+        fun action(t: String, run: () -> Unit) {
+            val v = Button(this).apply {
+                text = t; isAllCaps = false; setTextColor(Color.WHITE)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(19,35,61)); setStroke(dp(1),Color.rgb(32,89,127)); cornerRadius = dp(10).toFloat()
                 }
-                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.8")
-                    .setPositiveButton("OK", null).show()
+                setOnClickListener { run() }
             }
-        }.show()
+            body.addView(v,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin = dp(8) })
+        }
+        body.addView(label("Profile Settings",25f,cyan))
+        body.addView(label("Connection",18f,cyan))
+        val connection = label(VpnState.title + "\n" + VpnState.detail)
+        body.addView(connection)
+        val refresh: () -> Unit = { connection.text = VpnState.title + "\n" + VpnState.detail }
+        action("VPN / Proxy Profiles") { dialog.dismiss(); ProxyPanel(this).show() }
+        action("Check IP in Browser") { dialog.dismiss(); openIpCheck() }
+        body.addView(label("Clock & Language",18f,cyan))
+        body.addView(label(profileClock(),16f,Color.WHITE))
+        body.addView(label("Clock and date display only. Websites and the Android system retain their actual time zone and language."))
+        action("Choose Time Zone") { dialog.dismiss(); chooseDisplayZone() }
+        action("Clock Language") {
+            val tags = arrayOf("en","bn","ru","de","fr","es","ar","hi")
+            val labels = arrayOf("English","বাংলা","Русский","Deutsch","Français","Español","العربية","हिन्दी")
+            val selected = tags.indexOf(profilePrefs.getString("clock_language","en")).coerceAtLeast(0)
+            android.app.AlertDialog.Builder(this).setTitle("Clock language")
+                .setSingleChoiceItems(labels,selected) { d,i ->
+                    profilePrefs.edit().putString("clock_language",tags[i]).apply()
+                    d.dismiss(); dialog.dismiss(); showMenu()
+                }.setNegativeButton("Cancel",null).show()
+        }
+        body.addView(label("Device Information",18f,cyan))
+        body.addView(label("Manufacturer: " + android.os.Build.MANUFACTURER +
+            "\nModel: " + android.os.Build.MODEL +
+            "\nAndroid: " + android.os.Build.VERSION.RELEASE +
+            "\nSystem time zone: " + java.util.TimeZone.getDefault().id +
+            "\nSystem language: " + java.util.Locale.getDefault().displayLanguage))
+        body.addView(label("Actual device information. No device identity or fingerprint is modified."))
+        body.addView(label("Browser Display",18f,cyan))
+        val layout = Switch(this).apply {
+            text = "Wide page layout & zoom"; setTextColor(Color.WHITE)
+            isChecked = profilePrefs.getBoolean("wide_layout",false)
+            setOnCheckedChangeListener { _,checked ->
+                profilePrefs.edit().putBoolean("wide_layout",checked).apply()
+                applyDisplaySettings()
+            }
+        }
+        body.addView(layout)
+        val zoomText = label("Text size: " + profilePrefs.getInt("text_zoom",100) + "%")
+        body.addView(zoomText)
+        body.addView(SeekBar(this).apply {
+            max = 75; progress = profilePrefs.getInt("text_zoom",100).coerceIn(75,150)-75
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val percent = value+75
+                    zoomText.text = "Text size: " + percent + "%"
+                    if (fromUser) {
+                        profilePrefs.edit().putInt("text_zoom",percent).apply()
+                        applyDisplaySettings()
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        })
+        body.addView(label("Privacy",18f,cyan))
+        body.addView(label("Website location access: Blocked\nProxy mode blocks browsing when the VPN is not verified."))
+        val cleanup = Switch(this).apply {
+            text = "Clear local history and cache on close"; setTextColor(Color.WHITE)
+            isChecked = profilePrefs.getBoolean("clear_local_on_exit",false)
+            setOnCheckedChangeListener { _,checked ->
+                profilePrefs.edit().putBoolean("clear_local_on_exit",checked).apply()
+            }
+        }
+        body.addView(cleanup)
+        body.addView(label("Also clears local history and cache on the next launch. This is not a separate incognito profile and does not hide activity from websites."))
+        action("Clear History & Cache") {
+            android.app.AlertDialog.Builder(this).setTitle("Clear history and cache?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
+                    clearLocalHistory()
+                    Toast.makeText(this,"Local browsing data cleared",Toast.LENGTH_SHORT).show()
+                }.show()
+        }
+        action("Clear Cookies & Site Data") {
+            android.app.AlertDialog.Builder(this).setTitle("Clear cookies and site data?")
+                .setMessage("This signs you out of websites in Mini Browser.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
+                    browser.stopLoading()
+                    android.webkit.WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies {
+                        CookieManager.getInstance().flush()
+                        Toast.makeText(this,"Cookies and site data cleared",Toast.LENGTH_SHORT).show()
+                    }
+                    showHome()
+                }.show()
+        }
+        action("Home") { dialog.dismiss(); showHome() }
+        action("Share Page") {
+            val url = browser.url ?: ""
+            if (url.startsWith("https://") || url.startsWith("http://"))
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
+                },"Share page"))
+        }
+        body.addView(label("Mini Browser 1.9",13f))
+        action("Close") { dialog.dismiss() }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
+        }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
+        VpnState.listeners.add(refresh)
+        dialog.setOnDismissListener { VpnState.listeners.remove(refresh) }
+        dialog.show()
     }
 
     @Deprecated("Deprecated in Android API")
@@ -351,7 +505,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         VpnState.listeners.remove(vpnListener)
-        if (::browser.isInitialized) browser.destroy()
+        if (::browser.isInitialized) {
+            if (isFinishing && profilePrefs.getBoolean("clear_local_on_exit",false)) clearLocalHistory()
+            browser.destroy()
+        }
         super.onDestroy()
     }
 }
