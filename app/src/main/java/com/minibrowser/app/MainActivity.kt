@@ -8,16 +8,15 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
 import android.webkit.*
 import android.widget.*
 
 class MainActivity : Activity() {
     private lateinit var browser: WebView
-    private lateinit var address: EditText
     private lateinit var pageProgress: ProgressBar
     private val home = "https://www.google.com"
 
@@ -42,39 +41,6 @@ class MainActivity : Activity() {
             }
         }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(Color.rgb(7, 25, 61))
-        }
-        bar.addView(TextView(this).apply {
-            text = "🌐"; textSize = 25f; setTextColor(Color.WHITE)
-            setPadding(0, 0, dp(9), 0)
-        })
-        address = EditText(this).apply {
-            hint = "Search or enter website"
-            textSize = 15f
-            setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setPadding(dp(12), 0, dp(8), 0)
-            setBackgroundColor(Color.WHITE)
-            setTextColor(Color.BLACK)
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-            setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) {
-                    navigate(text.toString()); true
-                } else false
-            }
-        }
-        bar.addView(address)
-        bar.addView(TextView(this).apply {
-            text = "➜"; textSize = 23f; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE); setPadding(dp(12), 0, dp(5), 0)
-            setOnClickListener { navigate(address.text.toString()) }
-        })
-        column.addView(bar)
-
         pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; visibility = View.GONE
         }
@@ -96,7 +62,6 @@ class MainActivity : Activity() {
                     }
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (url != "about:blank") address.setText(url ?: "")
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -136,7 +101,13 @@ class MainActivity : Activity() {
         val shortcuts = listOf(
             "⌂\nHome" to { showHome() },
             "⬇\nDownl..." to { showDownloads() },
-            "◉\nVPN" to { Toast.makeText(this, "VPN settings are not configured", Toast.LENGTH_SHORT).show() },
+            "◉\nVPN" to {
+                try {
+                    startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "VPN settings are unavailable on this device", Toast.LENGTH_SHORT).show()
+                }
+            },
             "◎\nProfile" to { showMenu() }
         )
         shortcuts.forEach { (label, action) ->
@@ -153,7 +124,6 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
-        address.setText("")
         browser.loadDataWithBaseURL("https://www.google.com", homeHtml(), "text/html", "UTF-8", null)
     }
 
