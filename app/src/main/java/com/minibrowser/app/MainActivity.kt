@@ -33,7 +33,14 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(4, 12, 30)) }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(4, 12, 30))
+            // Apply system bar insets so controls never overlap the Android status/navigation bars.
+            setOnApplyWindowInsetsListener { view, insets ->
+                view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+                insets
+            }
+        }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -137,9 +144,9 @@ class MainActivity : Activity() {
                 text = label; textSize = 10f; gravity = Gravity.CENTER
                 setTextColor(Color.WHITE); setPadding(dp(7), dp(8), dp(7), dp(8))
                 setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(dp(58), dp(53)))
+            }, LinearLayout.LayoutParams(dp(68), dp(56)))
         }
-        val railParams = FrameLayout.LayoutParams(dp(66), -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+        val railParams = FrameLayout.LayoutParams(dp(76), -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL)
         railParams.rightMargin = dp(3)
         root.addView(rail, railParams)
         setContentView(root)
