@@ -201,17 +201,14 @@ class MainActivity : Activity() {
         border-radius:50%;margin:8px auto 22px;display:flex;align-items:center;justify-content:center;
         box-shadow:0 0 28px #007ca8,inset 0 0 25px #142f77}
         .mark{font-size:62px;font-weight:bold;color:#8bdcff;text-shadow:0 0 14px #5c4dff}
-        h1{font-size:25px;letter-spacing:4px;margin:0 0 5px} .sub{color:#a8c7e9;letter-spacing:5px;font-size:12px}
+        h1{font-size:25px;letter-spacing:4px;margin:0 0 5px} .sub{color:#a8c7e9;letter-spacing:3px;font-size:11px;white-space:nowrap}
         form{display:flex;margin:30px auto 18px;max-width:520px;background:#f8fbff;border-radius:30px;padding:5px 8px}
         input{border:0;outline:0;background:transparent;color:#111;padding:12px;font-size:16px;min-width:0;flex:1}
         button{border:0;border-radius:24px;background:#087de2;color:white;padding:0 18px;font-size:15px}
-        .links{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:20px}
-        .links a{color:white;text-decoration:none;background:#102d58;border:1px solid #087ba8;border-radius:12px;padding:10px 13px;font-size:13px}
         .hint{color:#9bb8d8;font-size:12px;margin-top:30px}
-        </style></head><body><div class="wrap"><div class="logo"><div><div class="mark">M</div><h1>Mini</h1><div class="sub">B R O W S E R</div></div></div>
+        </style></head><body><div class="wrap"><div class="logo"><div><div class="mark">M</div><h1>Mini</h1><div class="sub">BROWSER</div></div></div>
         <form onsubmit="event.preventDefault();let q=document.getElementById('q').value.trim();if(q)location.href='mini://search?q='+encodeURIComponent(q)">
         <input id="q" type="text" enterkeyhint="go" autocomplete="off" placeholder="Search or enter URL"><button type="submit">Search</button></form>
-        <div class="links"><a href="https://www.google.com">Google</a><a href="https://www.youtube.com">YouTube</a><a href="https://www.facebook.com">Facebook</a><a href="https://mail.google.com">Gmail</a><a href="https://www.instagram.com">Instagram</a></div>
         <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
     """.trimIndent()
 
@@ -323,7 +320,7 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().removeAllCookies(null)
                     Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
                 }
-                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.6")
+                3 -> android.app.AlertDialog.Builder(this).setMessage("Mini Browser 1.7")
                     .setPositiveButton("OK", null).show()
             }
         }.show()
