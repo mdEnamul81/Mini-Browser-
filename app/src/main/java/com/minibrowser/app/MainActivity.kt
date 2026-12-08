@@ -153,7 +153,7 @@ class MainActivity : Activity() {
             "⌂\nHome" to { showHome() },
             "⬇\nDownl..." to { showDownloads() },
             "◉\nVPN" to { ProxyPanel(this).show() },
-            "◎\nProfile" to { showMenu() }
+            "◎\nProfile" to { showProfileList() }
         )
         shortcuts.forEach { (label, action) ->
             rail.addView(TextView(this).apply {
@@ -396,6 +396,74 @@ class MainActivity : Activity() {
         editor.show()
     }
 
+    private fun showProfileList() {
+        val bg = Color.rgb(10,17,30)
+        val muted = Color.rgb(168,186,208)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18),dp(24),dp(18),dp(24))
+            setBackgroundColor(bg)
+        }
+        fun textLabel(value: String, size: Float, color: Int) = TextView(this).apply {
+            text = value; textSize = size; setTextColor(color)
+            setPadding(0,dp(4),0,dp(4))
+        }
+        fun button(value: String, action: () -> Unit) = Button(this).apply {
+            text = value; isAllCaps = false; setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(68,62,145)); cornerRadius = dp(10).toFloat()
+            }
+            setOnClickListener { action() }
+        }
+        body.addView(textLabel("Browser Profiles",25f,Color.WHITE))
+        body.addView(textLabel(displayProfiles.all().size.toString() + " configured · Local display preferences",13f,muted))
+        body.addView(button("+ New Profile") {
+            editProfileName(true,dialog)
+        },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        for (profile in displayProfiles.all()) {
+            val active = profile.key == displayProfiles.active.key
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14),dp(12),dp(14),dp(12))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(20,31,49))
+                    setStroke(dp(1), if (active) Color.rgb(43,174,141) else Color.rgb(48,65,89))
+                    cornerRadius = dp(14).toFloat()
+                }
+            }
+            card.addView(textLabel(profile.name,18f,Color.WHITE))
+            card.addView(textLabel(if(active) "● Active" else "Saved profile",13f,
+                if(active) Color.rgb(85,222,160) else muted))
+            card.addView(textLabel("Local display profile",12f,muted))
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(button(if(active) "Open" else "Use Profile") {
+                displayProfiles.switchTo(profile.key)
+                applyDisplaySettings()
+                dialog.dismiss()
+                showHome()
+            },LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd = dp(8) })
+            actions.addView(button(if(active) "Edit" else "Use & Edit") {
+                displayProfiles.switchTo(profile.key)
+                applyDisplaySettings()
+                dialog.dismiss()
+                showMenu()
+            },LinearLayout.LayoutParams(0,dp(44),1f))
+            card.addView(actions)
+            body.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
+        }
+        body.addView(textLabel("Profiles share website sessions and network settings. They do not change device identity.",13f,muted))
+        body.addView(button("VPN / Proxy Settings") { dialog.dismiss(); ProxyPanel(this).show() },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(8) })
+        body.addView(button("Close") { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(8) })
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg); addView(body,android.view.ViewGroup.LayoutParams(-1,-2))
+        }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
+        dialog.show()
+    }
+
     private fun showMenu() {
         val bg = Color.rgb(11,17,36)
         val cyan = Color.rgb(52,193,243)
@@ -418,7 +486,8 @@ class MainActivity : Activity() {
             }
             body.addView(v,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin = dp(8) })
         }
-        body.addView(label("Profile Settings",25f,cyan))
+        body.addView(label("Edit Profile",25f,cyan))
+        action("‹ All Profiles") { dialog.dismiss(); showProfileList() }
         body.addView(label("Browser Profiles",18f,cyan))
         body.addView(label("Active profile: " + displayProfiles.active.name,16f,Color.WHITE))
         val localId = label("Browser Profile ID:\n" + displayProfiles.active.id,14f,Color.WHITE)
@@ -551,8 +620,8 @@ class MainActivity : Activity() {
                     type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
                 },"Share page"))
         }
-        body.addView(label("Mini Browser 2.0",13f))
-        action("Close") { dialog.dismiss() }
+        body.addView(label("Mini Browser 2.1",13f))
+        action("Save & Close") { dialog.dismiss(); showProfileList() }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
         }
