@@ -47,6 +47,9 @@ private class ProfileStore(context: Context) {
         }.generateKey()
     }
 
+    fun lastId(): String? = prefs.getString("selected_id", null)
+    fun select(id: String?) { prefs.edit().putString("selected_id", id).apply() }
+
     fun read(): MutableList<ProxyProfile> {
         val encrypted = prefs.getString("profiles", null) ?: return mutableListOf()
         val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
@@ -70,140 +73,201 @@ private class ProfileStore(context: Context) {
 class ProxyPanel(private val activity: MainActivity) {
     private val store = ProfileStore(activity)
     private var selectedId: String? = null
+    private val bg = Color.rgb(11,17,36)
+    private val fieldBg = Color.rgb(15,24,45)
+    private val cyan = Color.rgb(52,193,243)
+    private val blue = Color.rgb(0,139,222)
+    private val muted = Color.rgb(170,184,208)
+    private fun dp(n: Int) = (activity.resources.displayMetrics.density * n).toInt()
+    private fun shape(fill: Int, stroke: Int, radius: Int = 12) =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(fill); setStroke(dp(1), stroke); cornerRadius = dp(radius).toFloat()
+        }
+
     fun show() {
         val profiles = try { store.read() } catch (_: Exception) {
             Toast.makeText(activity, "Could not read encrypted profiles", Toast.LENGTH_LONG).show()
             return
         }
+        val dialog = android.app.Dialog(activity, android.R.style.Theme_Material_NoActionBar)
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = (18 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad, pad, pad)
+            setPadding(dp(20), dp(18), dp(20), dp(24))
+            setBackgroundColor(bg)
         }
-        val status = TextView(activity).apply {
-            textSize = 16f
-            setTextColor(Color.rgb(0, 110, 170))
-            setPadding(0, 0, 0, 16)
-        }
-        column.addView(status)
-        val picker = Spinner(activity)
-        column.addView(picker)
-        fun field(hint: String, input: Int = InputType.TYPE_CLASS_TEXT): EditText {
-            return EditText(activity).apply {
-                this.hint = hint
-                inputType = input
-                setSingleLine(true)
-                column.addView(this, LinearLayout.LayoutParams(-1, -2))
+        fun label(value: String, size: Float, color: Int = Color.WHITE, centered: Boolean = false): TextView =
+            TextView(activity).apply {
+                text = value; textSize = size; setTextColor(color)
+                if (centered) gravity = android.view.Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(8))
             }
+        fun add(view: android.view.View, height: Int = -2) {
+            column.addView(view, LinearLayout.LayoutParams(-1, if (height < 0) height else dp(height)).apply { bottomMargin = dp(10) })
         }
+        fun button(value: String, filled: Boolean = false, action: () -> Unit): Button =
+            Button(activity).apply {
+                text = value; isAllCaps = false; textSize = 15f
+                setTextColor(if (filled) Color.WHITE else cyan)
+                background = shape(if (filled) blue else bg, blue)
+                setOnClickListener { action() }
+            }
+        fun pair(a: android.view.View, b: android.view.View, weightA: Float = 1f, weightB: Float = 1f): LinearLayout =
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(a, LinearLayout.LayoutParams(0, dp(54), weightA).apply { rightMargin = dp(8) })
+                addView(b, LinearLayout.LayoutParams(0, dp(54), weightB))
+            }
+        add(label("⛨ Mini VPN", 25f, cyan, true))
+        val power = TextView(activity).apply {
+            gravity = android.view.Gravity.CENTER
+            textSize = 19f
+            setTextColor(Color.WHITE)
+        }
+        val ring = android.widget.FrameLayout(activity).apply {
+            background = shape(fieldBg, Color.rgb(58,79,170), 200)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            addView(android.widget.FrameLayout(activity).apply {
+                background = shape(bg, cyan, 200)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                power.background = shape(fieldBg, Color.rgb(113,94,222), 200)
+                addView(power, android.widget.FrameLayout.LayoutParams(-1,-1))
+            }, android.widget.FrameLayout.LayoutParams(-1,-1))
+        }
+        column.addView(ring, LinearLayout.LayoutParams(dp(196),dp(196)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            topMargin = dp(12); bottomMargin = dp(16)
+        })
+        val status = label("Not Connected", 17f, muted, true)
+        add(status)
+        val info = label("Proxy IP: —\nCountry: —", 16f, Color.WHITE).apply {
+            background = shape(bg, Color.rgb(32,89,127))
+            setPadding(dp(14),dp(12),dp(14),dp(12))
+        }
+        add(info)
+        val picker = button("Select Profile") {}
+        add(picker, 54)
+        add(label("Proxy Profile", 19f))
+        fun field(hint: String, input: Int = InputType.TYPE_CLASS_TEXT): EditText =
+            EditText(activity).apply {
+                this.hint = hint; inputType = input; setSingleLine(true)
+                setTextColor(Color.WHITE); setHintTextColor(muted); textSize = 15f
+                background = shape(fieldBg, Color.rgb(47,61,86))
+                setPadding(dp(12),0,dp(12),0)
+            }
         val name = field("Profile Name")
-        val protocol = Spinner(activity)
-        protocol.adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, arrayOf("SOCKS5", "HTTP"))
-        column.addView(protocol)
+        var protocol = "SOCKS5"
+        val socks = button("SOCKS5", true) {}
+        val http = button("HTTP") {}
+        fun protocolUI(value: String) {
+            protocol = value
+            socks.background = shape(if (value == "SOCKS5") blue else bg, blue)
+            http.background = shape(if (value == "HTTP") blue else bg, blue)
+            socks.setTextColor(if (value == "SOCKS5") Color.WHITE else cyan)
+            http.setTextColor(if (value == "HTTP") Color.WHITE else cyan)
+        }
+        socks.setOnClickListener { protocolUI("SOCKS5") }
+        http.setOnClickListener { protocolUI("HTTP") }
+        add(pair(socks,http))
+        add(name, 56)
         val host = field("Server Host / IP", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         val port = field("Port", InputType.TYPE_CLASS_NUMBER)
-        val user = field("Username (optional)")
-        val pass = field("Password (optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val testResult = TextView(activity).apply { textSize = 13f }
-        column.addView(testResult)
-
-        fun reload(selection: Int = 0) {
-            picker.adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("+ New Profile") + profiles.map { it.name + " (" + it.protocol + ")" })
-            picker.setSelection(selection)
+        add(pair(host,port,2.3f,1f))
+        val user = field("Username (Optional)")
+        add(user,56)
+        val pass = field("Password (Optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        pass.transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+        var visible = false
+        val eye = button("Show") {}
+        eye.setOnClickListener {
+            visible = !visible
+            pass.transformationMethod = if (visible) null else android.text.method.PasswordTransformationMethod.getInstance()
+            pass.setSelection(pass.text.length)
+            eye.text = if (visible) "Hide" else "Show"
         }
+        add(pair(pass,eye,3f,1f))
+        val result = label("", 13f, muted)
         fun fill(p: ProxyProfile?) {
             selectedId = p?.id
+            store.select(selectedId)
+            picker.text = p?.let { it.name + " (" + it.protocol + ")  ▾" } ?: "+ New Profile  ▾"
             name.setText(p?.name ?: "")
             host.setText(p?.host ?: "")
             port.setText(p?.port?.toString() ?: "")
             user.setText(p?.username ?: "")
             pass.setText(p?.password ?: "")
-            protocol.setSelection(if (p?.protocol == "HTTP") 1 else 0)
+            protocolUI(p?.protocol ?: "SOCKS5")
         }
-        picker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                fill(profiles.getOrNull(position - 1))
-            }
+        picker.setOnClickListener {
+            val choices = (listOf("+ New Profile") + profiles.map { it.name + " (" + it.protocol + ")" }).toTypedArray()
+            AlertDialog.Builder(activity).setTitle("Saved Profiles").setItems(choices) { _, index ->
+                fill(profiles.getOrNull(index - 1)); result.text = ""
+            }.show()
         }
-        reload()
+        fill(profiles.firstOrNull { it.id == store.lastId() } ?: profiles.lastOrNull())
         fun readForm(): ProxyProfile? {
             val h = host.text.toString().trim().removePrefix("[").removeSuffix("]")
-            val p = port.text.toString().toIntOrNull()
+            val p = port.text.toString().trim().toIntOrNull()
             if (name.text.isBlank() || h.isEmpty() || h.any { it.isWhitespace() || it in "/@?#" } || p == null || p !in 1..65535) {
-                testResult.text = "Enter a profile name, valid server host and port (1–65535)."
+                result.text = "Enter a profile name, valid host and port."
                 return null
             }
             return ProxyProfile(selectedId ?: UUID.randomUUID().toString(), name.text.toString().trim(),
-                protocol.selectedItem.toString(), h, p, user.text.toString(), pass.text.toString())
+                protocol, h, p, user.text.toString(), pass.text.toString())
         }
-        fun button(label: String, action: () -> Unit): Button {
-            return Button(activity).apply {
-                text = label
-                isAllCaps = false
-                setOnClickListener { action() }
-                column.addView(this, LinearLayout.LayoutParams(-1, -2))
-            }
-        }
-        val save = button("Save Profile") {
-            val p = readForm()
-            if (p != null) try {
-                val next = profiles.filter { it.id != p.id } + p
-                store.save(next)
-                profiles.clear()
-                profiles.addAll(next)
-                reload(profiles.indexOfFirst { it.id == p.id } + 1)
-                testResult.text = "Profile saved securely."
-            } catch (_: Exception) { testResult.text = "Profile could not be saved." }
-        }
-        val delete = button("Delete Profile") {
-            val id = selectedId
-            if (id != null) try {
-                val next = profiles.filter { it.id != id }
-                store.save(next)
-                profiles.clear()
-                profiles.addAll(next)
-                reload()
-                fill(null)
-                testResult.text = "Profile deleted."
-            } catch (_: Exception) { testResult.text = "Profile could not be deleted." }
-        }
-        val test = button("Test Connection (TCP)") {
+        fun persist(p: ProxyProfile): Boolean = try {
+            val next = profiles.filter { it.id != p.id } + p
+            store.save(next); profiles.clear(); profiles.addAll(next); fill(p)
+            result.text = "Profile saved securely."
+            true
+        } catch (_: Exception) { result.text = "Profile could not be saved."; false }
+        val save = button("Save & Add",true) { readForm()?.let { persist(it) } }
+        val test = button("Test Ping") {
             val p = readForm()
             if (p != null) {
-                testResult.text = "Testing proxy server..."
+                result.text = "Testing server..."
                 Thread {
                     val message = try {
                         val start = System.nanoTime()
-                        Socket().use { it.connect(InetSocketAddress(p.host, p.port), 8000) }
-                        "Server reachable: " + ((System.nanoTime() - start) / 1000000) +
-                            " ms (TCP only; proxy authentication is checked when connecting)."
-                    } catch (_: Exception) { "Proxy server unreachable." }
-                    activity.runOnUiThread { testResult.text = message }
+                        Socket().use { it.connect(InetSocketAddress(p.host,p.port),8000) }
+                        "TCP reachable: " + ((System.nanoTime()-start)/1000000) + " ms"
+                    } catch (_: Exception) { "Server unreachable." }
+                    activity.runOnUiThread { result.text = message }
                 }.start()
             }
         }
-        val connect = button("Connect") {
-            val p = readForm()
-            if (p != null) activity.connectProfile(p)
+        add(pair(test,save))
+        add(result)
+        val delete = button("Delete Profile") {
+            val id = selectedId
+            if (id != null) AlertDialog.Builder(activity).setTitle("Delete profile?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
+                    try {
+                        val next = profiles.filter { it.id != id }
+                        store.save(next); profiles.clear(); profiles.addAll(next); fill(profiles.lastOrNull())
+                        result.text = "Profile deleted."
+                    } catch (_: Exception) { result.text = "Could not delete profile." }
+                }.show()
         }
-        val disconnect = button("Disconnect") { activity.disconnectProxy() }
-        column.addView(TextView(activity).apply {
-            text = "Only Mini Browser traffic uses this VPN. Browsing requires a verified proxy. IP verification uses ipinfo.io. TCP proxy support; UDP/QUIC may not work. Proxy use does not guarantee anonymity."
-            textSize = 12f
-        })
+        add(delete,48)
+        power.setOnClickListener {
+            if (VpnState.busy || VpnState.online) activity.disconnectProxy()
+            else readForm()?.let { if (persist(it)) activity.connectProfile(it) }
+        }
+        add(button("Close") { dialog.dismiss() },48)
         val refresh: () -> Unit = {
-            status.text = VpnState.title + "\n" + VpnState.detail
-            connect.isEnabled = !VpnState.online && !VpnState.busy
-            disconnect.isEnabled = VpnState.online || VpnState.busy
-            test.isEnabled = !VpnState.online && !VpnState.busy
-            save.isEnabled = !VpnState.busy
-            delete.isEnabled = !VpnState.busy
+            val active = VpnState.busy || VpnState.online
+            power.text = if (active) "⏻\nDISCONNECT" else "⏻\nCONNECT"
+            status.text = "● " + VpnState.title
+            status.setTextColor(if (VpnState.online) Color.rgb(74,222,128) else muted)
+            info.text = VpnState.detail
+            listOf(name,host,port,user,pass,socks,http,picker,save,delete,test).forEach {
+                it.isEnabled = !active; it.alpha = if (active) 0.55f else 1f
+            }
         }
-        val scroll = ScrollView(activity).apply { addView(column, ViewGroup.LayoutParams(-1, -2)) }
-        val dialog = AlertDialog.Builder(activity).setTitle("Mini VPN").setView(scroll)
-            .setPositiveButton("Close", null).create()
+        val scroll = ScrollView(activity).apply { setBackgroundColor(bg); addView(column,ViewGroup.LayoutParams(-1,-2)) }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
         VpnState.listeners.add(refresh)
         dialog.setOnDismissListener { VpnState.listeners.remove(refresh) }
         refresh()

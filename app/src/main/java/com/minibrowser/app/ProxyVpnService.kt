@@ -116,7 +116,7 @@ class ProxyVpnService : VpnService() {
     @Volatile private var relay: ProxyRelay? = null
     @Volatile private var tunnel: ParcelFileDescriptor? = null
     private val handler = Handler(Looper.getMainLooper())
-    private var errorMessage: String? = null
+    @Volatile private var errorMessage: String? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") {
@@ -168,7 +168,7 @@ class ProxyVpnService : VpnService() {
             val fd = Builder().setSession("Mini Browser").setMtu(1500)
                 .addAddress("10.73.0.2", 24)
                 .addRoute("0.0.0.0", 0)
-                .addDnsServer("198.18.0.1")
+                .addDnsServer("8.8.8.8")
                 .addAllowedApplication(packageName)
                 .establish() ?: throw IllegalStateException("VPN permission unavailable")
             tunnel = fd
@@ -178,7 +178,7 @@ class ProxyVpnService : VpnService() {
             val proxyUrl = profile.protocol.lowercase() + "://" + auth + "127.0.0.1:" + bridge.port
             // JNI API exported by the pinned tun2proxy v0.8.7 Android library.
             val args = "tun2proxy-bin --tun-fd " + fd.fd +
-                " --close-fd-on-drop false --proxy '" + proxyUrl + "' --dns virtual --verbosity off"
+                " --close-fd-on-drop false --proxy '" + proxyUrl + "' --dns virtual --dns-addr 8.8.8.8 --verbosity off"
             Thread({ verifyExit() }, "MiniBrowser-verify").start()
             val result = Tun2proxy.run(args, 1500.toChar())
             if (!stopping) errorMessage = "Tunnel ended (code " + result + ")"
@@ -203,34 +203,36 @@ class ProxyVpnService : VpnService() {
 
     private fun verifyExit() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-        for (attempt in 1..3) {
-            if (stopping) return
-            try {
-                Thread.sleep(1300)
-                val network = cm.activeNetwork ?: throw IllegalStateException("No VPN network")
-                if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true)
-                    throw IllegalStateException("VPN network not active")
-                // Explicitly bind this HTTPS request to the VPN network. Never probe using a fallback network.
-                val connection = network.openConnection(URL("https://ipinfo.io/json"), Proxy.NO_PROXY) as HttpsURLConnection
+        while (!stopping) {
+            var verified = false
+            for (endpoint in listOf("https://ipinfo.io/json", "https://ipwho.is/")) {
+                if (stopping) return
                 try {
-                    connection.connectTimeout = 9000
-                    connection.readTimeout = 9000
-                    connection.instanceFollowRedirects = false
-                    val response = connection.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(response)
-                    val ip = json.getString("ip")
-                    val country = json.optString("country", "Unknown")
-                    if (ip.isBlank()) throw IllegalStateException("No exit IP")
-                    if (!stopping && cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-                        VpnState.publish("Connected", "Proxy IP: " + ip + "\nCountry: " + country, true, false)
-                        return
-                    }
-                } finally { connection.disconnect() }
-            } catch (_: Exception) {}
-        }
-        if (!stopping) {
-            errorMessage = "Proxy IP verification failed. Browsing remains blocked."
-            requestStop()
+                    val network = cm.activeNetwork ?: throw IllegalStateException("No active network")
+                    if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true)
+                        throw IllegalStateException("VPN network not active")
+                    val connection = network.openConnection(URL(endpoint), Proxy.NO_PROXY) as HttpsURLConnection
+                    try {
+                        connection.connectTimeout = 12000
+                        connection.readTimeout = 12000
+                        connection.instanceFollowRedirects = false
+                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        val ip = json.getString("ip")
+                        val country = json.optString("country_code", json.optString("country", "Unknown"))
+                        if (ip.isBlank()) throw IllegalStateException("No exit IP")
+                        if (!stopping && cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                            VpnState.publish("Connected", "Proxy IP: " + ip + "\nCountry: " + country, true, false)
+                            verified = true
+                            break
+                        }
+                    } finally { connection.disconnect() }
+                } catch (_: Exception) {}
+            }
+            if (stopping) return
+            if (!verified) {
+                VpnState.publish("Reconnecting", "Proxy IP: —\nCountry: —\nVerification unavailable. Retrying; browsing blocked.", false, true)
+            }
+            try { Thread.sleep(if (verified) 30000L else 5000L) } catch (_: InterruptedException) { return }
         }
     }
 
