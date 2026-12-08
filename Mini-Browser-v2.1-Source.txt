@@ -1,0 +1,1610 @@
+MINI BROWSER v2.1 — SOURCE CODE EXPORT
+Repository: mdEnamul81/Mini-Browser-
+Source commit: 778b19795801c110af7bf8f99847a61d116580b6
+Files: 15
+Each section contains the existing source file. This is a text export, not an installable APK.
+
+
+================================================================================
+FILE: .github/workflows/build-apk.yml
+================================================================================
+name: Build Mini Browser APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Fetch pinned tun2proxy Android libraries
+        run: |
+          curl --fail --location --retry 3 -o /tmp/tun2proxy.zip https://github.com/tun2proxy/tun2proxy/releases/download/v0.8.7/tun2proxy-android-libs.zip
+          echo "e85d311ade195fe90d6b018585bb86f2f0d8c5ec61f52603b016a6a5d78c6cc4  /tmp/tun2proxy.zip" | sha256sum -c -
+          unzip -q /tmp/tun2proxy.zip '*/libtun2proxy.so' -d /tmp/tun2proxy
+          mkdir -p app/src/main/jniLibs
+          cp -R /tmp/tun2proxy/tun2proxy-android-libs/* app/src/main/jniLibs/
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mini-Browser-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+
+
+================================================================================
+FILE: PROXY-BETA.md
+================================================================================
+# Mini Browser proxy beta
+The Android build includes tun2proxy v0.8.7; the GitHub Actions workflow downloads the official archive and verifies SHA-256 before packaging its shared libraries. For a local build extract the four ABI .so files to app/src/main/jniLibs/<ABI>/libtun2proxy.so.
+
+VPN is limited to the Mini Browser package; the configured upstream proxy transport uses protected sockets. Profile storage uses Android Keystore AES-GCM. WebView network access is disabled until an HTTPS exit-IP check over the VPN succeeds. External downloads are blocked in this beta because Android DownloadManager may run outside the app's tunnel. Geolocation requests are denied. TCP reachability is not proof of working proxy authentication. UDP/QUIC and reconnection/leak behavior need real-device testing. No guarantee of anonymity. Never commit proxy credentials.
+
+
+
+================================================================================
+FILE: README.md
+================================================================================
+# Mini Browser
+Android WebView browser for Android 6.0+ (tested target SDK 35).
+
+Features: Google search, URL navigation, back/forward/home/reload, downloads, share page, clear cache/history/cookies.
+
+## Build
+GitHub Actions runs on push to main. Open Actions and download the `Mini-Browser-debug-apk` artifact ZIP; extract `app-debug.apk` and install on Android.
+
+Note: the launcher icon is a vector recreation inspired by the supplied logo. This is an initial lightweight browser; multi-tab and private mode are not included yet.
+
+
+
+================================================================================
+FILE: app/build.gradle.kts
+================================================================================
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "com.minibrowser.app"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.minibrowser.app"
+        minSdk = 23
+        targetSdk = 35
+        versionCode = 11
+        versionName = "2.1-proxy-beta"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+kotlin {
+    jvmToolchain(17)
+}
+
+
+
+================================================================================
+FILE: app/src/main/AndroidManifest.xml
+================================================================================
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <application android:allowBackup="false" android:label="Mini Browser"
+        android:icon="@drawable/ic_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:usesCleartextTraffic="false">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".ProxyVpnService" android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="systemExempted">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
+        </service>
+    </application>
+</manifest>
+
+
+
+================================================================================
+FILE: app/src/main/assets/tun2proxy-LICENSE.txt
+================================================================================
+MIT License
+
+Copyright (c) @ssrlive, B. Blechschmidt and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+
+================================================================================
+FILE: app/src/main/java/com/github/shadowsocks/bg/Tun2proxy.java
+================================================================================
+package com.github.shadowsocks.bg;
+
+public final class Tun2proxy {
+    static { System.loadLibrary("tun2proxy"); }
+    public static native int run(String cliArgs, char mtu);
+    public static native int stop();
+    private Tun2proxy() {}
+}
+
+
+
+================================================================================
+FILE: app/src/main/java/com/minibrowser/app/BrowserDisplayProfiles.kt
+================================================================================
+package com.minibrowser.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** Local display preferences only: IDs never reach websites or network headers. */
+internal data class BrowserDisplayProfile(val key: String, val id: String, val name: String)
+
+internal class BrowserDisplayProfiles(private val context: Context) {
+    private val prefs = context.getSharedPreferences("browser_display_profiles", Context.MODE_PRIVATE)
+    private val records = mutableListOf<BrowserDisplayProfile>()
+    private var activeKey = ""
+
+    init {
+        try {
+            val json = JSONArray(prefs.getString("records", "[]") ?: "[]")
+            for (i in 0 until json.length()) {
+                val item = json.getJSONObject(i)
+                records.add(BrowserDisplayProfile(item.getString("key"), item.getString("id"), item.getString("name")))
+            }
+        } catch (_: Exception) { records.clear() }
+        if (records.isEmpty()) records.add(BrowserDisplayProfile("default", newId(), "Default"))
+        activeKey = prefs.getString("active", "") ?: ""
+        if (records.none { it.key == activeKey }) activeKey = records.first().key
+        persist()
+    }
+
+    private fun newId(): String = UUID.randomUUID().toString()
+    val active: BrowserDisplayProfile get() = records.first { it.key == activeKey }
+    fun all(): List<BrowserDisplayProfile> = records.toList()
+    private fun persist() {
+        val json = JSONArray()
+        records.forEach { json.put(JSONObject().put("key", it.key).put("id", it.id).put("name", it.name)) }
+        prefs.edit().putString("records", json.toString()).putString("active", activeKey).apply()
+    }
+    fun displayPrefs() = context.getSharedPreferences(
+        if (active.key == "default") "profile_display" else "profile_display_" + active.key,
+        Context.MODE_PRIVATE
+    )
+    fun create(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty() || records.size >= 50) return false
+        val p = BrowserDisplayProfile(newId(), newId(), clean.take(60))
+        records.add(p); activeKey = p.key; persist(); return true
+    }
+    fun switchTo(key: String) {
+        if (records.any { it.key == key }) { activeKey = key; persist() }
+    }
+    fun rename(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        val i = records.indexOfFirst { it.key == activeKey }
+        records[i] = records[i].copy(name = clean.take(60))
+        persist(); return true
+    }
+    fun regenerateId() {
+        val i = records.indexOfFirst { it.key == activeKey }
+        records[i] = records[i].copy(id = newId())
+        persist()
+    }
+    fun deleteActive(): Boolean {
+        if (records.size <= 1) return false
+        displayPrefs().edit().clear().apply()
+        records.removeAll { it.key == activeKey }
+        activeKey = records.first().key
+        persist(); return true
+    }
+}
+
+
+
+================================================================================
+FILE: app/src/main/java/com/minibrowser/app/MainActivity.kt
+================================================================================
+package com.minibrowser.app
+
+import android.app.Activity
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.net.VpnService
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.webkit.*
+import android.widget.*
+
+class MainActivity : Activity() {
+    private lateinit var browser: WebView
+    private lateinit var pageProgress: ProgressBar
+    private var pendingProfile: ProxyProfile? = null
+    private var lastBrowseAllowed = true
+    private var lastProxyMode = false
+    private lateinit var modeLabel: TextView
+    private val displayProfiles by lazy { BrowserDisplayProfiles(this) }
+    private val profilePrefs get() = displayProfiles.displayPrefs()
+    private val vpnListener: () -> Unit = {
+        if (::browser.isInitialized) {
+            val allowed = VpnState.canBrowse
+            val modeChanged = lastProxyMode != VpnState.proxyRequired
+            browser.settings.blockNetworkLoads = !allowed
+            if (!allowed || modeChanged) {
+                browser.stopLoading()
+                if (modeChanged || lastBrowseAllowed) {
+                    showHome()
+                    browser.clearHistory()
+                }
+            }
+            lastBrowseAllowed = allowed
+            lastProxyMode = VpnState.proxyRequired
+            updateModeLabel()
+        }
+    }
+    private val home = "https://www.google.com"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Keep the app content below Android's status bar; never draw the URL field underneath it.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.statusBarColor = Color.rgb(7, 18, 43)
+        window.navigationBarColor = Color.rgb(7, 18, 43)
+        window.decorView.systemUiVisibility = 0
+        VpnState.restore(this)
+        lastBrowseAllowed = VpnState.canBrowse
+        lastProxyMode = VpnState.proxyRequired
+        buildScreen()
+        applyDisplaySettings()
+        if (profilePrefs.getBoolean("clear_local_on_exit", false)) clearLocalHistory()
+        VpnState.listeners.add(vpnListener)
+        browser.settings.blockNetworkLoads = !VpnState.canBrowse
+        updateModeLabel()
+        showHome()
+    }
+
+    private fun buildScreen() {
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(4, 12, 30))
+            // Apply system bar insets so controls never overlap the Android status/navigation bars.
+            setOnApplyWindowInsetsListener { view, insets ->
+                view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+                insets
+            }
+        }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; visibility = View.GONE
+        }
+        column.addView(pageProgress, LinearLayout.LayoutParams(-1, dp(3)))
+        modeLabel = TextView(this).apply {
+            gravity = Gravity.CENTER; textSize = 11f; setPadding(dp(6),dp(4),dp(6),dp(4)); setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(9,27,57))
+            setOnClickListener { ProxyPanel(this@MainActivity).show() }
+        }
+        column.addView(modeLabel, LinearLayout.LayoutParams(-1, -2))
+
+        browser = WebView(this).apply {
+            setBackgroundColor(Color.rgb(4, 12, 30))
+            settings.javaScriptEnabled = true
+            settings.setGeolocationEnabled(false)
+            settings.blockNetworkLoads = !VpnState.canBrowse
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    return handleNavigation(uri, request.isForMainFrame)
+                }
+                @Deprecated("Legacy WebView navigation")
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    return if (url == null) true else handleNavigation(Uri.parse(url), true)
+                }
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    if (!VpnState.canBrowse && request?.url?.scheme in listOf("http", "https")) {
+                        return WebResourceResponse("text/plain", "UTF-8", 403, "Proxy required",
+                            emptyMap(), java.io.ByteArrayInputStream("Connect a proxy first.".toByteArray()))
+                    }
+                    return null
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+                    callback?.invoke(origin, false, false)
+                }
+                override fun onProgressChanged(view: WebView?, value: Int) {
+                    pageProgress.progress = value
+                    pageProgress.visibility = if (value in 1..99) View.VISIBLE else View.GONE
+                }
+            }
+            setDownloadListener { url, agent, disposition, mime, _ ->
+                if (VpnState.proxyRequired || !VpnState.canBrowse) {
+                    Toast.makeText(this@MainActivity, "External downloads disabled in proxy mode", Toast.LENGTH_LONG).show()
+                } else try {
+                    val uri = Uri.parse(url)
+                    if (uri.scheme != "https" && uri.scheme != "http") throw IllegalArgumentException()
+                    val name = URLUtil.guessFileName(url, disposition, mime)
+                    val req = DownloadManager.Request(uri).addRequestHeader("User-Agent", agent ?: "")
+                        .setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                    (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                    Toast.makeText(this@MainActivity, "Download started", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        column.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(-1, -1))
+
+        // Compact floating shortcut rail, similar to the supplied ANP Browser recording.
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(9, 27, 57))
+                setStroke(dp(1), Color.rgb(0, 190, 255))
+                cornerRadius = dp(16).toFloat()
+            }
+        }
+        val shortcuts = listOf(
+            "⌂\nHome" to { showHome() },
+            "⬇\nDownl..." to { showDownloads() },
+            "◉\nVPN" to { ProxyPanel(this).show() },
+            "◎\nProfile" to { showProfileList() }
+        )
+        shortcuts.forEach { (label, action) ->
+            rail.addView(TextView(this).apply {
+                text = label; textSize = 10f; gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); setPadding(dp(7), dp(8), dp(7), dp(8))
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(dp(68), dp(56)))
+        }
+        val railWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        val toggle = TextView(this).apply {
+            gravity = Gravity.CENTER; textSize = 22f; setTextColor(Color.rgb(85,205,255))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(9,27,57)); setStroke(dp(1),Color.rgb(0,125,170)); cornerRadius = dp(8).toFloat()
+            }
+        }
+        railWrap.addView(toggle, LinearLayout.LayoutParams(dp(24),dp(44)))
+        railWrap.addView(rail, LinearLayout.LayoutParams(dp(76),-2))
+        val menuPrefs = getSharedPreferences("browser_ui", MODE_PRIVATE)
+        var expanded = menuPrefs.getBoolean("rail_expanded", true)
+        fun applyRail() {
+            rail.visibility = if (expanded) View.VISIBLE else View.GONE
+            toggle.text = if (expanded) "›" else "‹"
+            toggle.contentDescription = if (expanded) "Hide shortcuts" else "Show shortcuts"
+        }
+        toggle.setOnClickListener {
+            expanded = !expanded
+            menuPrefs.edit().putBoolean("rail_expanded", expanded).apply()
+            applyRail()
+        }
+        applyRail()
+        val railParams = FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+        railParams.rightMargin = dp(2)
+        root.addView(railWrap, railParams)
+        setContentView(root)
+    }
+
+    private fun showHome() {
+        browser.loadDataWithBaseURL(null, homeHtml(), "text/html", "UTF-8", null)
+    }
+
+    private fun homeHtml() = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;color:#fff;font-family:Arial,sans-serif;
+        background:radial-gradient(ellipse at 50% 65%,#006b82 0%,#071a3c 42%,#030b20 100%);overflow-x:hidden}
+        .wrap{padding:54px 22px 40px;text-align:center}.logo{width:154px;height:154px;border:2px solid #00c9ff;
+        border-radius:50%;margin:8px auto 22px;display:flex;align-items:center;justify-content:center;
+        box-shadow:0 0 28px #007ca8,inset 0 0 25px #142f77}
+        .mark{font-size:62px;font-weight:bold;color:#8bdcff;text-shadow:0 0 14px #5c4dff}
+        h1{font-size:25px;letter-spacing:4px;margin:0 0 5px} .sub{color:#a8c7e9;letter-spacing:3px;font-size:11px;white-space:nowrap}
+        form{display:flex;margin:30px auto 18px;max-width:520px;background:#f8fbff;border-radius:30px;padding:5px 8px}
+        input{border:0;outline:0;background:transparent;color:#111;padding:12px;font-size:16px;min-width:0;flex:1}
+        button{border:0;border-radius:24px;background:#087de2;color:white;padding:0 18px;font-size:15px}
+        .shortcuts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-width:420px;margin:25px auto 0}
+        .shortcut{display:flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;color:#e5efff;font-size:clamp(10px,2.9vw,12px);white-space:nowrap;min-width:0}
+        .shortcut-icon{display:flex;align-items:center;justify-content:center;width:46px;height:46px;max-width:100%;border-radius:14px;background:#f8fbff;box-shadow:0 3px 12px #020c20a0}
+        .shortcut-icon svg{width:28px;height:28px;display:block}
+        .shortcut:active .shortcut-icon{transform:scale(.94)}
+        .shortcut:focus-visible{outline:2px solid #00c9ff;border-radius:10px}
+        .hint{color:#9bb8d8;font-size:12px;margin-top:30px}
+        </style></head><body><div class="wrap"><div class="logo"><div><div class="mark">M</div><h1>Mini</h1><div class="sub">BROWSER</div></div></div>
+        <form onsubmit="event.preventDefault();let q=document.getElementById('q').value.trim();if(q)location.href='mini://search?q='+encodeURIComponent(q)">
+        <input id="q" type="text" enterkeyhint="go" autocomplete="off" placeholder="Search or enter URL"><button type="submit">Search</button></form>
+        <div class="shortcuts" aria-label="Website shortcuts">
+          <a class="shortcut" href="https://www.google.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#4285F4" d="M43.61 24.46c0-1.37-.12-2.69-.35-3.96H24v7.49h11a9.4 9.4 0 0 1-4.08 6.17v5.19h6.61c3.87-3.56 6.08-8.81 6.08-14.89z"/>
+            <path fill="#34A853" d="M24 44c5.51 0 10.13-1.83 13.51-4.96l-6.61-5.19c-1.84 1.23-4.2 1.96-6.9 1.96-5.31 0-9.82-3.59-11.43-8.42H5.74v5.32A20 20 0 0 0 24 44z"/>
+            <path fill="#FBBC05" d="M12.57 27.39a12 12 0 0 1 0-6.78v-5.32H5.74a20 20 0 0 0 0 17.42z"/>
+            <path fill="#EA4335" d="M24 12.19c3 0 5.69 1.03 7.81 3.04l5.86-5.86A19.17 19.17 0 0 0 24 4 20 20 0 0 0 5.74 15.29l6.83 5.32C14.18 15.78 18.69 12.19 24 12.19z"/>
+          </svg></span><span>Google</span></a>
+          <a class="shortcut" href="https://www.youtube.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="9" width="44" height="30" rx="9" fill="#FF0033"/><path d="M20 16.5 33 24 20 31.5z" fill="white"/></svg></span><span>YouTube</span></a>
+          <a class="shortcut" href="https://www.facebook.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#0866FF"/><path d="M27.5 46V28h6l.9-7h-6.9v-4.4c0-2 .6-3.4 3.5-3.4h3.7V7.1c-.6-.1-2.8-.3-5.4-.3-5.4 0-9.1 3.3-9.1 9.3V21h-6.1v7h6.1v18z" fill="white"/></svg></span><span>Facebook</span></a>
+          <a class="shortcut" href="https://mail.google.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M4 13 12 19V39H6a2 2 0 0 1-2-2z"/><path fill="#34A853" d="M36 19 44 13V37a2 2 0 0 1-2 2h-6z"/><path fill="#EA4335" d="M12 10 24 19 36 10V20L24 29 12 20z"/><path fill="#C5221F" d="M4 13V11c0-4 4-5 7-3l1 2v10z"/><path fill="#FBBC04" d="m36 10 1-2c3-2 7-1 7 3v2l-8 7z"/></svg></span><span>Gmail</span></a>
+          <a class="shortcut" href="https://www.instagram.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="ig" cx="25%" cy="100%" r="120%"><stop stop-color="#FEDA75"/><stop offset=".35" stop-color="#FA7E1E"/><stop offset=".62" stop-color="#D62976"/><stop offset="1" stop-color="#4F5BD5"/></radialGradient></defs><rect x="2" y="2" width="44" height="44" rx="13" fill="url(#ig)"/><rect x="11" y="11" width="26" height="26" rx="8" fill="none" stroke="white" stroke-width="3"/><circle cx="24" cy="24" r="6.5" fill="none" stroke="white" stroke-width="3"/><circle cx="33" cy="15.5" r="1.8" fill="white"/></svg></span><span>Instagram</span></a>
+        </div>
+        <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
+    """.trimIndent()
+
+    fun connectProfile(profile: ProxyProfile) {
+        if (VpnState.busy || VpnState.online) return
+        val permission = VpnService.prepare(this)
+        if (permission != null) {
+            pendingProfile = profile
+            startActivityForResult(permission, 101)
+        } else launchProxy(profile)
+    }
+
+    @Deprecated("Android VPN permission result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 101) {
+            val profile = pendingProfile
+            pendingProfile = null
+            if (resultCode == RESULT_OK && profile != null) launchProxy(profile)
+        }
+    }
+
+    private fun launchProxy(profile: ProxyProfile) {
+        VpnState.setProxyRequired(this, true)
+        VpnState.publish("Connecting", "Starting VPN service...", false, true)
+        try {
+            val intent = Intent(this, ProxyVpnService::class.java).putExtra("profile", profile.json().toString())
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        } catch (_: Exception) {
+            VpnState.publish("Error", "Could not start VPN service", false, false)
+        }
+    }
+
+    fun disconnectProxy() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Switch to Direct Mode?")
+            .setMessage("Disconnect the proxy and use your normal internet connection? Websites will see your normal public IP.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Disconnect") { _, _ ->
+                if (!VpnState.busy && !VpnState.online) {
+                    VpnState.setProxyRequired(this, false)
+                    VpnState.publish("Disconnected", "Direct mode: your normal public IP is used.", false, false)
+                } else {
+                    VpnState.publish("Disconnecting", "Browsing blocked", false, true)
+                    try { startService(Intent(this, ProxyVpnService::class.java).setAction("STOP")) }
+                    catch (_: Exception) { VpnState.publish("Error", "Disconnect failed; browsing remains blocked.", false, false) }
+                }
+            }.show()
+    }
+
+    private fun updateModeLabel() {
+        if (!::modeLabel.isInitialized) return
+        modeLabel.text = when {
+            VpnState.online -> "● Proxy Connected"
+            VpnState.proxyRequired -> "● Proxy mode — browsing blocked"
+            else -> "● Direct Mode — normal IP"
+        }
+        modeLabel.setTextColor(if (VpnState.online) Color.rgb(74,222,128) else Color.rgb(186,207,235))
+    }
+
+    private fun handleNavigation(uri: Uri, mainFrame: Boolean): Boolean {
+        if (uri.scheme == "mini" && uri.host == "search") {
+            if (mainFrame) navigate(uri.getQueryParameter("q") ?: "")
+            return true
+        }
+        if (uri.scheme != "http" && uri.scheme != "https") return true
+        if (!VpnState.canBrowse) {
+            if (mainFrame) Toast.makeText(this, "Proxy not verified; browsing blocked", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return false
+    }
+
+    fun openIpCheck() {
+        if (VpnState.canBrowse) navigate("https://ipinfo.io/")
+        else Toast.makeText(this, "Proxy not verified; browsing blocked", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showDownloads() {
+        browser.loadDataWithBaseURL(null, "<html><body style='background:#071225;color:white;font-family:Arial;padding:24px'><h2>Downloads</h2><p>Downloaded files are available in your phone's Downloads folder.</p></body></html>", "text/html", "UTF-8", null)
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun navigate(raw: String) {
+        val value = raw.trim()
+        if (value.isEmpty()) return
+        val target = when {
+            value.startsWith("https://", true) || value.startsWith("http://", true) -> value
+            value.none { it.isWhitespace() } &&
+                (value.substringBefore('/').substringBefore(':').contains('.') ||
+                    value.startsWith("localhost")) -> "https://" + value
+            else -> "https://www.google.com/search?q=" + Uri.encode(value)
+        }
+        if (VpnState.canBrowse) browser.loadUrl(target)
+        else Toast.makeText(this, "Proxy not verified; browsing blocked", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun applyDisplaySettings() {
+        if (!::browser.isInitialized) return
+        val wide = profilePrefs.getBoolean("wide_layout", false)
+        browser.settings.useWideViewPort = true
+        browser.settings.loadWithOverviewMode = wide
+        browser.settings.builtInZoomControls = wide
+        browser.settings.displayZoomControls = false
+        browser.settings.textZoom = profilePrefs.getInt("text_zoom", 100).coerceIn(75, 150)
+        // Display settings only. Do not override device identifiers or user agent.
+    }
+
+    private fun clearLocalHistory() {
+        if (::browser.isInitialized) {
+            browser.clearHistory()
+            browser.clearCache(true)
+            browser.clearFormData()
+        }
+    }
+
+    private fun profileLocale(): java.util.Locale =
+        java.util.Locale.forLanguageTag(profilePrefs.getString("clock_language", "en") ?: "en")
+
+    private fun profileClock(): String {
+        val id = profilePrefs.getString("clock_zone", "System") ?: "System"
+        val zone = if (id == "System") java.util.TimeZone.getDefault() else java.util.TimeZone.getTimeZone(id)
+        val fmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy  HH:mm z", profileLocale())
+        fmt.timeZone = zone
+        return fmt.format(java.util.Date()) + "\nDisplay zone: " + zone.id
+    }
+
+    private fun chooseDisplayZone() {
+        val ids = listOf("System") + java.util.TimeZone.getAvailableIDs().filter { it.contains('/') }.sorted()
+        val current = profilePrefs.getString("clock_zone", "System")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Time Zone (display only)")
+            .setSingleChoiceItems(ids.toTypedArray(), ids.indexOf(current).coerceAtLeast(0)) { d, i ->
+                profilePrefs.edit().putString("clock_zone", ids[i]).apply()
+                d.dismiss(); showMenu()
+            }.setNegativeButton("Cancel") { _, _ -> showMenu() }.show()
+    }
+
+    private fun editProfileName(create: Boolean, parent: android.app.Dialog) {
+        val input = EditText(this).apply {
+            hint = "Profile name"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(60))
+            if (!create) setText(displayProfiles.active.name)
+        }
+        val editor = android.app.AlertDialog.Builder(this)
+            .setTitle(if (create) "Create New Profile" else "Rename Profile")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null).create()
+        editor.setOnShowListener {
+            editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text.toString()
+                val ok = if (create) displayProfiles.create(name) else displayProfiles.rename(name)
+                if (!ok) input.error = "Enter a name (maximum 50 profiles)"
+                else {
+                    applyDisplaySettings()
+                    editor.dismiss(); parent.dismiss(); showMenu()
+                }
+            }
+        }
+        editor.show()
+    }
+
+    private fun showProfileList() {
+        val bg = Color.rgb(10,17,30)
+        val muted = Color.rgb(168,186,208)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18),dp(24),dp(18),dp(24))
+            setBackgroundColor(bg)
+        }
+        fun textLabel(value: String, size: Float, color: Int) = TextView(this).apply {
+            text = value; textSize = size; setTextColor(color)
+            setPadding(0,dp(4),0,dp(4))
+        }
+        fun button(value: String, action: () -> Unit) = Button(this).apply {
+            text = value; isAllCaps = false; setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(68,62,145)); cornerRadius = dp(10).toFloat()
+            }
+            setOnClickListener { action() }
+        }
+        body.addView(textLabel("Browser Profiles",25f,Color.WHITE))
+        body.addView(textLabel(displayProfiles.all().size.toString() + " configured · Local display preferences",13f,muted))
+        body.addView(button("+ New Profile") {
+            editProfileName(true,dialog)
+        },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        for (profile in displayProfiles.all()) {
+            val active = profile.key == displayProfiles.active.key
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14),dp(12),dp(14),dp(12))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(20,31,49))
+                    setStroke(dp(1), if (active) Color.rgb(43,174,141) else Color.rgb(48,65,89))
+                    cornerRadius = dp(14).toFloat()
+                }
+            }
+            card.addView(textLabel(profile.name,18f,Color.WHITE))
+            card.addView(textLabel(if(active) "● Active" else "Saved profile",13f,
+                if(active) Color.rgb(85,222,160) else muted))
+            card.addView(textLabel("Local display profile",12f,muted))
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(button(if(active) "Open" else "Use Profile") {
+                displayProfiles.switchTo(profile.key)
+                applyDisplaySettings()
+                dialog.dismiss()
+                showHome()
+            },LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd = dp(8) })
+            actions.addView(button(if(active) "Edit" else "Use & Edit") {
+                displayProfiles.switchTo(profile.key)
+                applyDisplaySettings()
+                dialog.dismiss()
+                showMenu()
+            },LinearLayout.LayoutParams(0,dp(44),1f))
+            card.addView(actions)
+            body.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
+        }
+        body.addView(textLabel("Profiles share website sessions and network settings. They do not change device identity.",13f,muted))
+        body.addView(button("VPN / Proxy Settings") { dialog.dismiss(); ProxyPanel(this).show() },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(8) })
+        body.addView(button("Close") { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(8) })
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg); addView(body,android.view.ViewGroup.LayoutParams(-1,-2))
+        }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
+        dialog.show()
+    }
+
+    private fun showMenu() {
+        val bg = Color.rgb(11,17,36)
+        val cyan = Color.rgb(52,193,243)
+        val muted = Color.rgb(170,184,208)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20),dp(18),dp(20),dp(24))
+            setBackgroundColor(bg)
+        }
+        fun label(t: String, size: Float = 14f, color: Int = muted): TextView =
+            TextView(this).apply { text = t; textSize = size; setTextColor(color); setPadding(0,dp(8),0,dp(8)) }
+        fun action(t: String, run: () -> Unit) {
+            val v = Button(this).apply {
+                text = t; isAllCaps = false; setTextColor(Color.WHITE)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(19,35,61)); setStroke(dp(1),Color.rgb(32,89,127)); cornerRadius = dp(10).toFloat()
+                }
+                setOnClickListener { run() }
+            }
+            body.addView(v,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin = dp(8) })
+        }
+        body.addView(label("Edit Profile",25f,cyan))
+        action("‹ All Profiles") { dialog.dismiss(); showProfileList() }
+        body.addView(label("Browser Profiles",18f,cyan))
+        body.addView(label("Active profile: " + displayProfiles.active.name,16f,Color.WHITE))
+        val localId = label("Browser Profile ID:\n" + displayProfiles.active.id,14f,Color.WHITE)
+        localId.setTextIsSelectable(true)
+        body.addView(localId)
+        body.addView(label("Local display preferences only. Profiles share website sessions and do not change phone identifiers, browser fingerprints, network identity or cookies."))
+        action("Create New Profile") { editProfileName(true,dialog) }
+        action("Switch Profile") {
+            val profiles = displayProfiles.all()
+            android.app.AlertDialog.Builder(this).setTitle("Switch Profile")
+                .setSingleChoiceItems(profiles.map { it.name }.toTypedArray(),
+                    profiles.indexOfFirst { it.key == displayProfiles.active.key }) { d,i ->
+                    displayProfiles.switchTo(profiles[i].key)
+                    applyDisplaySettings()
+                    d.dismiss(); dialog.dismiss(); showMenu()
+                }.setNegativeButton("Cancel",null).show()
+        }
+        action("Rename Profile") { editProfileName(false,dialog) }
+        action("Generate New Profile ID") {
+            android.app.AlertDialog.Builder(this).setTitle("Change local profile ID?")
+                .setMessage("Only the local label ID changes. Existing website sessions and settings stay the same.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Generate") { _,_ ->
+                    displayProfiles.regenerateId()
+                    localId.text = "Browser Profile ID:\n" + displayProfiles.active.id
+                    Toast.makeText(this,"Local profile ID saved",Toast.LENGTH_SHORT).show()
+                }.show()
+        }
+        action("Delete Profile") {
+            if (displayProfiles.all().size <= 1) {
+                Toast.makeText(this,"Keep at least one profile",Toast.LENGTH_SHORT).show()
+            } else android.app.AlertDialog.Builder(this).setTitle("Delete this display profile?")
+                .setMessage("Only this profile's saved display preferences will be removed.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
+                    displayProfiles.deleteActive()
+                    applyDisplaySettings()
+                    dialog.dismiss(); showMenu()
+                }.show()
+        }
+        body.addView(label("Changes are saved automatically."))
+        body.addView(label("Connection",18f,cyan))
+        val connection = label(VpnState.title + "\n" + VpnState.detail)
+        body.addView(connection)
+        val refresh: () -> Unit = { connection.text = VpnState.title + "\n" + VpnState.detail }
+        action("VPN / Proxy Profiles") { dialog.dismiss(); ProxyPanel(this).show() }
+        action("Check IP in Browser") { dialog.dismiss(); openIpCheck() }
+        body.addView(label("Clock & Language",18f,cyan))
+        body.addView(label(profileClock(),16f,Color.WHITE))
+        body.addView(label("Clock and date display only. Websites and the Android system retain their actual time zone and language."))
+        action("Choose Time Zone") { dialog.dismiss(); chooseDisplayZone() }
+        action("Clock Language") {
+            val tags = arrayOf("en","bn","ru","de","fr","es","ar","hi")
+            val labels = arrayOf("English","বাংলা","Русский","Deutsch","Français","Español","العربية","हिन्दी")
+            val selected = tags.indexOf(profilePrefs.getString("clock_language","en")).coerceAtLeast(0)
+            android.app.AlertDialog.Builder(this).setTitle("Clock language")
+                .setSingleChoiceItems(labels,selected) { d,i ->
+                    profilePrefs.edit().putString("clock_language",tags[i]).apply()
+                    d.dismiss(); dialog.dismiss(); showMenu()
+                }.setNegativeButton("Cancel",null).show()
+        }
+        body.addView(label("Device Information",18f,cyan))
+        body.addView(label("Manufacturer: " + android.os.Build.MANUFACTURER +
+            "\nModel: " + android.os.Build.MODEL +
+            "\nAndroid: " + android.os.Build.VERSION.RELEASE +
+            "\nSystem time zone: " + java.util.TimeZone.getDefault().id +
+            "\nSystem language: " + java.util.Locale.getDefault().displayLanguage))
+        body.addView(label("Actual device information. No device identity or fingerprint is modified."))
+        body.addView(label("Browser Display",18f,cyan))
+        val layout = Switch(this).apply {
+            text = "Wide page layout & zoom"; setTextColor(Color.WHITE)
+            isChecked = profilePrefs.getBoolean("wide_layout",false)
+            setOnCheckedChangeListener { _,checked ->
+                profilePrefs.edit().putBoolean("wide_layout",checked).apply()
+                applyDisplaySettings()
+            }
+        }
+        body.addView(layout)
+        val zoomText = label("Text size: " + profilePrefs.getInt("text_zoom",100) + "%")
+        body.addView(zoomText)
+        body.addView(SeekBar(this).apply {
+            max = 75; progress = profilePrefs.getInt("text_zoom",100).coerceIn(75,150)-75
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val percent = value+75
+                    zoomText.text = "Text size: " + percent + "%"
+                    if (fromUser) {
+                        profilePrefs.edit().putInt("text_zoom",percent).apply()
+                        applyDisplaySettings()
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        })
+        body.addView(label("Privacy",18f,cyan))
+        body.addView(label("Website location access: Blocked\nProxy mode blocks browsing when the VPN is not verified."))
+        val cleanup = Switch(this).apply {
+            text = "Clear local history and cache on close"; setTextColor(Color.WHITE)
+            isChecked = profilePrefs.getBoolean("clear_local_on_exit",false)
+            setOnCheckedChangeListener { _,checked ->
+                profilePrefs.edit().putBoolean("clear_local_on_exit",checked).apply()
+            }
+        }
+        body.addView(cleanup)
+        body.addView(label("Also clears local history and cache on the next launch. This is not a separate incognito profile and does not hide activity from websites."))
+        action("Clear History & Cache") {
+            android.app.AlertDialog.Builder(this).setTitle("Clear history and cache?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
+                    clearLocalHistory()
+                    Toast.makeText(this,"Local browsing data cleared",Toast.LENGTH_SHORT).show()
+                }.show()
+        }
+        action("Clear Cookies & Site Data") {
+            android.app.AlertDialog.Builder(this).setTitle("Clear cookies and site data?")
+                .setMessage("This signs you out of websites in Mini Browser.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
+                    browser.stopLoading()
+                    android.webkit.WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies {
+                        CookieManager.getInstance().flush()
+                        Toast.makeText(this,"Cookies and site data cleared",Toast.LENGTH_SHORT).show()
+                    }
+                    showHome()
+                }.show()
+        }
+        action("Home") { dialog.dismiss(); showHome() }
+        action("Share Page") {
+            val url = browser.url ?: ""
+            if (url.startsWith("https://") || url.startsWith("http://"))
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
+                },"Share page"))
+        }
+        body.addView(label("Mini Browser 2.1",13f))
+        action("Save & Close") { dialog.dismiss(); showProfileList() }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
+        }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
+        VpnState.listeners.add(refresh)
+        dialog.setOnDismissListener { VpnState.listeners.remove(refresh) }
+        dialog.show()
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onBackPressed() {
+        if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else showHome()
+    }
+
+    override fun onDestroy() {
+        VpnState.listeners.remove(vpnListener)
+        if (::browser.isInitialized) {
+            if (isFinishing && profilePrefs.getBoolean("clear_local_on_exit",false)) clearLocalHistory()
+            browser.destroy()
+        }
+        super.onDestroy()
+    }
+}
+
+
+================================================================================
+FILE: app/src/main/java/com/minibrowser/app/ProxyPanel.kt
+================================================================================
+package com.minibrowser.app
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.text.InputType
+import android.util.Base64
+import android.view.ViewGroup
+import android.widget.*
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class ProxyProfile(
+    val id: String, val name: String, val protocol: String, val host: String,
+    val port: Int, val username: String, val password: String
+) {
+    fun json() = JSONObject().put("id", id).put("name", name).put("protocol", protocol)
+        .put("host", host).put("port", port).put("username", username).put("password", password)
+    companion object {
+        fun fromJson(j: JSONObject) = ProxyProfile(j.getString("id"), j.getString("name"),
+            j.getString("protocol"), j.getString("host"), j.getInt("port"),
+            j.optString("username"), j.optString("password"))
+    }
+}
+
+private class ProfileStore(context: Context) {
+    private val prefs = context.getSharedPreferences("mini_proxy_profiles", Context.MODE_PRIVATE)
+    private val alias = "MiniBrowserProfilesAES"
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+
+    fun lastId(): String? = prefs.getString("selected_id", null)
+    fun select(id: String?) { prefs.edit().putString("selected_id", id).apply() }
+
+    fun read(): MutableList<ProxyProfile> {
+        val encrypted = prefs.getString("profiles", null) ?: return mutableListOf()
+        val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        val arr = JSONArray(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
+        return MutableList(arr.length()) { i -> ProxyProfile.fromJson(arr.getJSONObject(i)) }
+    }
+
+    fun save(profiles: List<ProxyProfile>) {
+        val arr = JSONArray()
+        profiles.forEach { arr.put(it.json()) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.iv + cipher.doFinal(arr.toString().toByteArray(Charsets.UTF_8))
+        if (!prefs.edit().putString("profiles", Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
+            error("Save failed")
+    }
+}
+
+class ProxyPanel(private val activity: MainActivity) {
+    private val store = ProfileStore(activity)
+    private var selectedId: String? = null
+    private val bg = Color.rgb(11,17,36)
+    private val fieldBg = Color.rgb(15,24,45)
+    private val cyan = Color.rgb(52,193,243)
+    private val blue = Color.rgb(0,139,222)
+    private val muted = Color.rgb(170,184,208)
+    private fun dp(n: Int) = (activity.resources.displayMetrics.density * n).toInt()
+    private fun shape(fill: Int, stroke: Int, radius: Int = 12) =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(fill); setStroke(dp(1), stroke); cornerRadius = dp(radius).toFloat()
+        }
+
+    fun show() {
+        val profiles = try { store.read() } catch (_: Exception) {
+            Toast.makeText(activity, "Could not read encrypted profiles", Toast.LENGTH_LONG).show()
+            return
+        }
+        val dialog = android.app.Dialog(activity, android.R.style.Theme_Material_NoActionBar)
+        val column = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(24))
+            setBackgroundColor(bg)
+        }
+        fun label(value: String, size: Float, color: Int = Color.WHITE, centered: Boolean = false): TextView =
+            TextView(activity).apply {
+                text = value; textSize = size; setTextColor(color)
+                if (centered) gravity = android.view.Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(8))
+            }
+        fun add(view: android.view.View, height: Int = -2) {
+            column.addView(view, LinearLayout.LayoutParams(-1, if (height < 0) height else dp(height)).apply { bottomMargin = dp(10) })
+        }
+        fun button(value: String, filled: Boolean = false, action: () -> Unit): Button =
+            Button(activity).apply {
+                text = value; isAllCaps = false; textSize = 15f
+                setTextColor(if (filled) Color.WHITE else cyan)
+                background = shape(if (filled) blue else bg, blue)
+                setOnClickListener { action() }
+            }
+        fun pair(a: android.view.View, b: android.view.View, weightA: Float = 1f, weightB: Float = 1f): LinearLayout =
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(a, LinearLayout.LayoutParams(0, dp(54), weightA).apply { rightMargin = dp(8) })
+                addView(b, LinearLayout.LayoutParams(0, dp(54), weightB))
+            }
+        add(label("⛨ Mini VPN", 25f, cyan, true))
+        val power = TextView(activity).apply {
+            gravity = android.view.Gravity.CENTER
+            textSize = 19f
+            setTextColor(Color.WHITE)
+        }
+        val ring = android.widget.FrameLayout(activity).apply {
+            background = shape(fieldBg, Color.rgb(58,79,170), 200)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            addView(android.widget.FrameLayout(activity).apply {
+                background = shape(bg, cyan, 200)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                power.background = shape(fieldBg, Color.rgb(113,94,222), 200)
+                addView(power, android.widget.FrameLayout.LayoutParams(-1,-1))
+            }, android.widget.FrameLayout.LayoutParams(-1,-1))
+        }
+        column.addView(ring, LinearLayout.LayoutParams(dp(196),dp(196)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            topMargin = dp(12); bottomMargin = dp(16)
+        })
+        val status = label("Not Connected", 17f, muted, true)
+        add(status)
+        val info = label("Proxy IP: —\nCountry: —", 16f, Color.WHITE).apply {
+            background = shape(bg, Color.rgb(32,89,127))
+            setPadding(dp(14),dp(12),dp(14),dp(12))
+        }
+        add(info)
+        val picker = button("Select Profile") {}
+        add(picker, 54)
+        add(label("Proxy Profile", 19f))
+        fun field(hint: String, input: Int = InputType.TYPE_CLASS_TEXT): EditText =
+            EditText(activity).apply {
+                this.hint = hint; inputType = input; setSingleLine(true)
+                setTextColor(Color.WHITE); setHintTextColor(muted); textSize = 15f
+                background = shape(fieldBg, Color.rgb(47,61,86))
+                setPadding(dp(12),0,dp(12),0)
+            }
+        val name = field("Profile Name")
+        var protocol = "SOCKS5"
+        val socks = button("SOCKS5", true) {}
+        val http = button("HTTP") {}
+        fun protocolUI(value: String) {
+            protocol = value
+            socks.background = shape(if (value == "SOCKS5") blue else bg, blue)
+            http.background = shape(if (value == "HTTP") blue else bg, blue)
+            socks.setTextColor(if (value == "SOCKS5") Color.WHITE else cyan)
+            http.setTextColor(if (value == "HTTP") Color.WHITE else cyan)
+        }
+        socks.setOnClickListener { protocolUI("SOCKS5") }
+        http.setOnClickListener { protocolUI("HTTP") }
+        add(pair(socks,http))
+        add(name, 56)
+        val host = field("Server Host / IP", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val port = field("Port", InputType.TYPE_CLASS_NUMBER)
+        add(pair(host,port,2.3f,1f))
+        val user = field("Username (Optional)")
+        add(user,56)
+        val pass = field("Password (Optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        pass.transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+        var visible = false
+        val eye = button("Show") {}
+        eye.setOnClickListener {
+            visible = !visible
+            pass.transformationMethod = if (visible) null else android.text.method.PasswordTransformationMethod.getInstance()
+            pass.setSelection(pass.text.length)
+            eye.text = if (visible) "Hide" else "Show"
+        }
+        add(pair(pass,eye,3f,1f))
+        val result = label("", 13f, muted)
+        fun fill(p: ProxyProfile?) {
+            selectedId = p?.id
+            store.select(selectedId)
+            picker.text = p?.let { it.name + " (" + it.protocol + ")  ▾" } ?: "+ New Profile  ▾"
+            name.setText(p?.name ?: "")
+            host.setText(p?.host ?: "")
+            port.setText(p?.port?.toString() ?: "")
+            user.setText(p?.username ?: "")
+            pass.setText(p?.password ?: "")
+            pass.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            protocolUI(p?.protocol ?: "SOCKS5")
+        }
+        picker.setOnClickListener {
+            val choices = (listOf("+ New Profile") + profiles.map { it.name + " (" + it.protocol + ")" }).toTypedArray()
+            AlertDialog.Builder(activity).setTitle("Saved Profiles").setItems(choices) { _, index ->
+                fill(profiles.getOrNull(index - 1)); result.text = ""
+            }.show()
+        }
+        fill(profiles.firstOrNull { it.id == store.lastId() } ?: profiles.lastOrNull())
+        fun readForm(): ProxyProfile? {
+            val h = host.text.toString().trim().removePrefix("[").removeSuffix("]")
+            val p = port.text.toString().trim().toIntOrNull()
+            if (name.text.isBlank() || h.isEmpty() || h.any { it.isWhitespace() || it in "/@?#" } || p == null || p !in 1..65535) {
+                result.text = "Enter a profile name, valid host and port."
+                return null
+            }
+            return ProxyProfile(selectedId ?: UUID.randomUUID().toString(), name.text.toString().trim(),
+                protocol, h, p, user.text.toString(), pass.text.toString())
+        }
+        fun persist(p: ProxyProfile): Boolean = try {
+            val next = profiles.filter { it.id != p.id } + p
+            store.save(next); profiles.clear(); profiles.addAll(next); fill(p)
+            result.text = "Profile saved securely."
+            true
+        } catch (_: Exception) { result.text = "Profile could not be saved."; false }
+        val save = button("Save & Add",true) { readForm()?.let { persist(it) } }
+        val test = button("Test Ping") {
+            val p = readForm()
+            if (p != null) {
+                result.text = "Testing server..."
+                Thread {
+                    val message = try {
+                        val start = System.nanoTime()
+                        Socket().use { it.connect(InetSocketAddress(p.host,p.port),8000) }
+                        "TCP reachable: " + ((System.nanoTime()-start)/1000000) + " ms"
+                    } catch (_: Exception) { "Server unreachable." }
+                    activity.runOnUiThread { result.text = message }
+                }.start()
+            }
+        }
+        add(pair(test,save))
+        add(result)
+        val delete = button("Delete Profile") {
+            val id = selectedId
+            if (id != null) AlertDialog.Builder(activity).setTitle("Delete profile?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
+                    try {
+                        val next = profiles.filter { it.id != id }
+                        store.save(next); profiles.clear(); profiles.addAll(next); fill(profiles.lastOrNull())
+                        result.text = "Profile deleted."
+                    } catch (_: Exception) { result.text = "Could not delete profile." }
+                }.show()
+        }
+        add(delete,48)
+        power.setOnClickListener {
+            if (VpnState.busy || VpnState.online) activity.disconnectProxy()
+            else readForm()?.let { if (persist(it)) activity.connectProfile(it) }
+        }
+        val checkIp = button("Check IP in Browser") { dialog.dismiss(); activity.openIpCheck() }
+        add(checkIp,48)
+        val direct = button("Use Direct Mode") { activity.disconnectProxy() }
+        add(direct,48)
+        add(button("Close") { dialog.dismiss() },48)
+        val refresh: () -> Unit = {
+            val active = VpnState.busy || VpnState.online
+            power.text = if (active) "⏻\nDISCONNECT" else "⏻\nCONNECT"
+            status.text = "● " + VpnState.title
+            status.setTextColor(if (VpnState.online) Color.rgb(74,222,128) else muted)
+            info.text = VpnState.detail
+            direct.visibility = if (VpnState.proxyRequired && !active) android.view.View.VISIBLE else android.view.View.GONE
+            checkIp.isEnabled = VpnState.canBrowse
+            listOf(name,host,port,user,pass,socks,http,picker,save,delete,test).forEach {
+                it.isEnabled = !active; it.alpha = if (active) 0.55f else 1f
+            }
+        }
+        val scroll = ScrollView(activity).apply { setBackgroundColor(bg); addView(column,ViewGroup.LayoutParams(-1,-2)) }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
+        VpnState.listeners.add(refresh)
+        dialog.setOnDismissListener { VpnState.listeners.remove(refresh) }
+        refresh()
+        dialog.show()
+    }
+}
+
+
+
+================================================================================
+FILE: app/src/main/java/com/minibrowser/app/ProxyVpnService.kt
+================================================================================
+package com.minibrowser.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Network
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import com.github.shadowsocks.bg.Tun2proxy
+import org.json.JSONObject
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CopyOnWriteArraySet
+import javax.net.ssl.HttpsURLConnection
+
+object VpnState {
+    @Volatile var proxyRequired = false
+        private set
+    val canBrowse: Boolean get() = online || (!proxyRequired && !busy)
+    fun restore(context: android.content.Context) {
+        proxyRequired = context.getSharedPreferences("browser_mode", 0).getBoolean("proxy_required", false)
+        if (!online && !busy) detail = if (proxyRequired) "Proxy mode: browsing blocked until verified." else "Direct mode: your normal public IP is used."
+    }
+    fun setProxyRequired(context: android.content.Context, value: Boolean) {
+        proxyRequired = value
+        context.getSharedPreferences("browser_mode", 0).edit().putBoolean("proxy_required", value).commit()
+    }
+    @Volatile var online = false
+        private set
+    @Volatile var busy = false
+        private set
+    @Volatile var title = "Disconnected"
+        private set
+    @Volatile var detail = "Direct mode: your normal public IP is used."
+        private set
+    val listeners = CopyOnWriteArraySet<() -> Unit>()
+    private val handler = Handler(Looper.getMainLooper())
+    fun publish(state: String, message: String, connected: Boolean, working: Boolean) {
+        online = connected
+        busy = working
+        title = state
+        detail = message
+        if (Looper.myLooper() == Looper.getMainLooper()) listeners.forEach { it() }
+        else handler.post { listeners.forEach { it() } }
+    }
+}
+
+/** Local TCP relay: only the proxy transport sockets are exempt from the VPN.
+ * The browser and its DNS requests remain on the per-app VPN.
+ */
+private class ProxyRelay(private val vpn: VpnService, private val remote: InetSocketAddress) {
+    private val server = ServerSocket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
+    private val pool = Executors.newCachedThreadPool()
+    private val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
+    @Volatile private var closed = false
+    val port get() = server.localPort
+    val connectedSockets = AtomicLong()
+    @Volatile var lastError = ""
+        private set
+
+    fun start() {
+        pool.execute {
+            while (!closed) {
+                try {
+                    val client = server.accept()
+                    sockets.add(client)
+                    pool.execute { forward(client) }
+                } catch (_: Exception) {
+                    if (!closed) close()
+                    break
+                }
+            }
+        }
+    }
+
+    private fun forward(client: Socket) {
+        val upstream = Socket(Proxy.NO_PROXY)
+        sockets.add(upstream)
+        try {
+            if (closed) return
+            // A new Java Socket may not have an initialized native descriptor.
+            // Bind to an ephemeral local port first; do not connect before protect succeeds.
+            upstream.bind(InetSocketAddress(0))
+            if (!vpn.protect(upstream)) {
+                lastError = "Android rejected proxy socket protection"
+                return
+            }
+            upstream.connect(remote, 12000)
+            connectedSockets.incrementAndGet()
+            lastError = ""
+            upstream.tcpNoDelay = true
+            client.tcpNoDelay = true
+            pool.execute {
+                try {
+                    client.getInputStream().copyTo(upstream.getOutputStream())
+                    upstream.shutdownOutput()
+                } catch (_: Exception) {
+                    try { upstream.close() } catch (_: Exception) {}
+                }
+            }
+            upstream.getInputStream().copyTo(client.getOutputStream())
+        } catch (e: Exception) {
+            if (!closed) lastError = when (e) {
+                is java.net.SocketTimeoutException -> "Proxy server connection timed out"
+                is java.net.ConnectException -> "Proxy server refused connection"
+                else -> e.javaClass.simpleName
+            }
+            // A failed upstream socket is never replaced with a direct website connection.
+        } finally {
+            try { client.close() } catch (_: Exception) {}
+            try { upstream.close() } catch (_: Exception) {}
+            sockets.remove(client)
+            sockets.remove(upstream)
+        }
+    }
+
+    fun close() {
+        closed = true
+        try { server.close() } catch (_: Exception) {}
+        synchronized(sockets) {
+            sockets.forEach { try { it.close() } catch (_: Exception) {} }
+            sockets.clear()
+        }
+        pool.shutdownNow()
+    }
+}
+
+class ProxyVpnService : VpnService() {
+    @Volatile private var stopping = false
+    @Volatile private var explicitDisconnect = false
+    @Volatile private var worker: Thread? = null
+    @Volatile private var relay: ProxyRelay? = null
+    @Volatile private var tunnel: ParcelFileDescriptor? = null
+    private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var errorMessage: String? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP") {
+            explicitDisconnect = true
+            requestStop()
+            if (worker?.isAlive != true) {
+                VpnState.setProxyRequired(this, false)
+                VpnState.publish("Disconnected", "Direct mode: your normal public IP is used.", false, false)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        if (worker?.isAlive == true) return START_NOT_STICKY
+        try {
+            startForeground(14, notification())
+            val profile = ProxyProfile.fromJson(JSONObject(intent?.getStringExtra("profile") ?: error("No profile")))
+            stopping = false
+            explicitDisconnect = false
+            VpnState.setProxyRequired(this, true)
+            errorMessage = null
+            VpnState.publish("Connecting", "Establishing private browser tunnel...", false, true)
+            worker = Thread({ runTunnel(profile) }, "MiniBrowser-tunnel").apply { start() }
+        } catch (_: Exception) {
+            VpnState.publish("Error", "VPN service could not start", false, false)
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(): Notification {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel("mini_vpn", "Mini Browser VPN", NotificationManager.IMPORTANCE_LOW))
+        }
+        val launch = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "mini_vpn") else Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Mini Browser VPN").setContentText("Browser-only proxy tunnel")
+            .setContentIntent(launch).setOngoing(true).build()
+    }
+
+    private fun runTunnel(profile: ProxyProfile) {
+        try {
+            // Resolve just the configured proxy endpoint before installing the VPN.
+            val addresses = InetAddress.getAllByName(profile.host)
+            val address = addresses.firstOrNull { it.address.size == 4 } ?: addresses.first()
+            if (stopping) return
+            val bridge = ProxyRelay(this, InetSocketAddress(address, profile.port))
+            relay = bridge
+            bridge.start()
+            if (stopping) return
+            val fd = Builder().setSession("Mini Browser").setMtu(1500)
+                .addAddress("10.73.0.2", 24)
+                .addRoute("0.0.0.0", 0)
+                .addDnsServer("8.8.8.8")
+                .addAllowedApplication(packageName)
+                .establish() ?: throw IllegalStateException("VPN permission unavailable")
+            tunnel = fd
+            if (stopping) return
+            val auth = if (profile.username.isNotEmpty()) encodeCredential(profile.username) + ":" +
+                encodeCredential(profile.password) + "@" else ""
+            val proxyUrl = profile.protocol.lowercase() + "://" + auth + "127.0.0.1:" + bridge.port
+            // JNI API exported by the pinned tun2proxy v0.8.7 Android library.
+            val args = "tun2proxy-bin --tun-fd " + fd.fd +
+                " --close-fd-on-drop false --proxy '" + proxyUrl + "' --dns virtual --dns-addr 8.8.8.8 --verbosity off"
+            Thread({ verifyExit() }, "MiniBrowser-verify").start()
+            val result = Tun2proxy.run(args, 1500.toChar())
+            if (!stopping) errorMessage = "Tunnel ended (code " + result + ")"
+        } catch (_: Throwable) {
+            if (!stopping) errorMessage = "Could not establish proxy tunnel. Check the profile."
+        } finally {
+            stopping = true
+            VpnState.publish("Disconnecting", "Browsing blocked", false, true)
+            try { relay?.close() } catch (_: Exception) {}
+            try { tunnel?.close() } catch (_: Exception) {}
+            relay = null
+            tunnel = null
+            handler.post {
+                val error = errorMessage
+                if (explicitDisconnect) {
+                    VpnState.setProxyRequired(this, false)
+                    VpnState.publish("Disconnected", "Direct mode: your normal public IP is used.", false, false)
+                } else {
+                    VpnState.publish(if (error == null) "Disconnected" else "Error",
+                        error ?: "Proxy mode: browsing blocked until verified.", false, false)
+                }
+                stopForeground(true)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun encodeCredential(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("'", "%27")
+
+    // Use only our own VPN network. Never select the physical network as a fallback.
+    private fun vpnNetwork(cm: ConnectivityManager): Network? {
+        val candidates = listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()
+        return candidates.distinct().firstOrNull { net ->
+            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                cm.getLinkProperties(net)?.linkAddresses?.any {
+                    it.address.hostAddress == "10.73.0.2"
+                } == true
+        }
+    }
+
+    private data class ExitInfo(val ip: String, val country: String)
+
+    private fun checkExit(network: Network, endpoint: String): ExitInfo {
+        val connection = network.openConnection(URL(endpoint), Proxy.NO_PROXY) as HttpsURLConnection
+        try {
+            connection.connectTimeout = 9000
+            connection.readTimeout = 9000
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.setRequestProperty("Connection", "close")
+            connection.setRequestProperty("Accept", if (endpoint.contains("cdn-cgi")) "text/plain" else "application/json")
+            if (connection.responseCode != 200) throw java.io.IOException("HTTP " + connection.responseCode)
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val info = if (endpoint.contains("cdn-cgi")) {
+                val data = body.lineSequence().filter { it.contains('=') }
+                    .associate { it.substringBefore('=') to it.substringAfter('=') }
+                ExitInfo(data["ip"] ?: "", data["loc"] ?: "Unknown")
+            } else {
+                val json = JSONObject(body)
+                if (json.has("success") && !json.optBoolean("success")) throw java.io.IOException("Lookup unavailable")
+                ExitInfo(json.optString("ip"), json.optString("country_code", json.optString("country", "Unknown")))
+            }
+            if (!info.ip.matches(Regex("[0-9a-fA-F:.]{3,45}"))) throw java.io.IOException("Invalid exit address")
+            return info
+        } finally { connection.disconnect() }
+    }
+
+    private fun verifyExit() {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        // Avoid depending exclusively on system DNS or a single IP information provider.
+        val endpoints = listOf("https://ipwho.is/", "https://ipinfo.io/json",
+            "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace")
+        var endpointIndex = 0
+        var lastFailure = "Waiting for Android VPN network"
+        while (!stopping) {
+            var verified = false
+            val network = vpnNetwork(cm)
+            if (network != null) {
+                for (offset in endpoints.indices) {
+                    if (stopping) return
+                    val index = (endpointIndex + offset) % endpoints.size
+                    try {
+                        val before = relay?.connectedSockets?.get() ?: 0L
+                        val info = checkExit(network, endpoints[index])
+                        // An actual TLS response on the VPN plus a live upstream relay is required.
+                        if (!stopping && vpnNetwork(cm) == network &&
+                            (relay?.connectedSockets?.get() ?: 0L) > before) {
+                            endpointIndex = index
+                            val code = info.country.uppercase(java.util.Locale.ROOT)
+                            val country = if (code.matches(Regex("[A-Z]{2}")) && code != "XX" && code != "T1")
+                                java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH) + " (" + code + ")"
+                            else "Unknown"
+                            VpnState.publish("Connected", "Verified exit IP: " + info.ip + "\nCountry: " + country + "\nChecked: " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH).format(java.util.Date()) + "\nRotating proxies may use different exit IPs for individual websites.", true, false)
+                            verified = true
+                            break
+                        }
+                        lastFailure = "VPN route changed during verification"
+                    } catch (e: Exception) {
+                        // Do not include exception text, URLs, or credentials in the user-visible status.
+                        lastFailure = when (e) {
+                            is java.net.UnknownHostException -> "DNS lookup failed"
+                            is java.net.SocketTimeoutException -> "Proxy request timed out"
+                            is javax.net.ssl.SSLException -> "TLS verification failed"
+                            is java.net.ConnectException -> "Connection refused"
+                            else -> e.javaClass.simpleName
+                        }
+                    }
+                }
+            } else { lastFailure = "Android VPN network is not ready" }
+            if (stopping) return
+            if (!verified) {
+                val bridge = relay
+                val count = bridge?.connectedSockets?.get() ?: 0L
+                val diagnostic = if (bridge?.lastError?.isNotEmpty() == true) "Upstream: " + bridge.lastError
+                    else if (count == 0L) "No upstream TCP connection yet"
+                    else "Upstream TCP reached; proxy authentication or HTTPS may have failed"
+                VpnState.publish("Reconnecting", "Proxy IP: —\nCountry: —\n" +
+                    lastFailure + "\n" + diagnostic + "\nRetrying; browsing blocked.", false, true)
+            }
+            try { Thread.sleep(if (verified) 20000L else 3000L) } catch (_: InterruptedException) { return }
+        }
+    }
+
+    private fun requestStop() {
+        stopping = true
+        VpnState.publish("Disconnecting", "Browsing blocked", false, true)
+        val thread = worker
+        if (thread != null && thread.isAlive) {
+            Thread {
+                while (thread.isAlive) {
+                    try { Tun2proxy.stop() } catch (_: Throwable) {}
+                    try { Thread.sleep(150) } catch (_: InterruptedException) { break }
+                }
+            }.start()
+        }
+        try { relay?.close() } catch (_: Exception) {}
+    }
+
+    override fun onRevoke() {
+        requestStop()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        if (!stopping) requestStop()
+        super.onDestroy()
+    }
+}
+
+
+
+================================================================================
+FILE: app/src/main/res/drawable/ic_launcher.xml
+================================================================================
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#0C2050" android:pathData="M0,0h108v108h-108z"/>
+    <path android:strokeColor="#18C8F4" android:strokeWidth="6" android:fillColor="#00000000"
+        android:pathData="M16,57 C18,17 91,16 92,52 C93,88 20,94 16,57"/>
+    <path android:strokeColor="#FF8A42" android:strokeWidth="6" android:fillColor="#00000000"
+        android:pathData="M26,25 C72,4 101,58 78,84 C55,108 8,61 26,25"/>
+    <path android:strokeColor="#8DEBFF" android:strokeWidth="3" android:fillColor="#00000000"
+        android:pathData="M54,30 A24,24 0,1 0,54 78 A24,24 0,1 0,54 30 M30,54h48 M54,30 C39,43 39,65 54,78 M54,30 C69,43 69,65 54,78"/>
+    <path android:fillColor="#8DEBFF" android:pathData="M49,53l21,-9 -9,21 -4,-9z"/>
+</vector>
+
+
+
+================================================================================
+FILE: build.gradle.kts
+================================================================================
+plugins {
+    id("com.android.application") version "8.7.3" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+}
+
+
+
+================================================================================
+FILE: gradle.properties
+================================================================================
+org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+
+
+
+================================================================================
+FILE: settings.gradle.kts
+================================================================================
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+rootProject.name = "MiniBrowser"
+include(":app")
+
