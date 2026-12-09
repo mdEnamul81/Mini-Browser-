@@ -22,8 +22,10 @@ class MainActivity : Activity() {
     private var lastBrowseAllowed = true
     private var lastProxyMode = false
     private lateinit var modeLabel: TextView
-    private val displayProfiles by lazy { BrowserDisplayProfiles(this) }
-    private val profilePrefs get() = displayProfiles.displayPrefs()
+    private val displayProfiles by lazy { BrowserDisplayProfiles(this) {}
+    private val profilePrefs get() = displayProfiles.displayPrefs() 
+    private var activeProfile: AntiDetectProfile? = null     
+    private lateinit var profileStore: AntiDetectProfileStore
     private val vpnListener: () -> Unit = {
         if (::browser.isInitialized) {
             val allowed = VpnState.canBrowse
@@ -44,7 +46,8 @@ class MainActivity : Activity() {
     private val home = "https://www.google.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState) profileStore = AntiDetectProfileStore(this)
+        activeProfile = profileStore.getActive()
         // Keep the app content below Android's status bar; never draw the URL field underneath it.
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         window.statusBarColor = Color.rgb(7, 18, 43)
