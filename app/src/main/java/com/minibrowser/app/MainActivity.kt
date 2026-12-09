@@ -396,6 +396,36 @@ class MainActivity : Activity() {
         editor.show()
     }
 
+    private fun openProfileEditor(create: Boolean, parent: android.app.Dialog) {
+        val p = profilePrefs
+        val initial = if(create) ProfileEditorValues("","","System","en",false,100)
+        else ProfileEditorValues(displayProfiles.active.name,p.getString("start_page","") ?: "",
+            p.getString("clock_zone","System") ?: "System",p.getString("clock_language","en") ?: "en",
+            p.getBoolean("wide_layout",false),p.getInt("text_zoom",100))
+        ProfileEditorDialog(this,initial,create) { values ->
+            val saved = if(create) displayProfiles.create(values.name) else displayProfiles.rename(values.name)
+            if(saved) {
+                profilePrefs.edit().putString("start_page",values.startPage)
+                    .putString("clock_zone",values.clockZone).putString("clock_language",values.clockLanguage)
+                    .putBoolean("wide_layout",values.wideLayout).putInt("text_zoom",values.textZoom).apply()
+                applyDisplaySettings()
+                parent.dismiss()
+                showProfileList()
+            }
+            saved
+        }.show()
+    }
+
+    private fun openProfileStartPage() {
+        val url = profilePrefs.getString("start_page","") ?: ""
+        if(url.isBlank()) showHome()
+        else if(VpnState.canBrowse) navigate(url)
+        else {
+            showHome()
+            Toast.makeText(this,"Proxy not verified; browsing blocked",Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showProfileList() {
         val bg = Color.rgb(10,17,30)
         val muted = Color.rgb(168,186,208)
@@ -419,7 +449,7 @@ class MainActivity : Activity() {
         body.addView(textLabel("Browser Profiles",25f,Color.WHITE))
         body.addView(textLabel(displayProfiles.all().size.toString() + " configured · Local display preferences",13f,muted))
         body.addView(button("+ New Profile") {
-            editProfileName(true,dialog)
+            openProfileEditor(true,dialog)
         },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(12); bottomMargin = dp(12) })
         for (profile in displayProfiles.all()) {
             val active = profile.key == displayProfiles.active.key
@@ -441,7 +471,7 @@ class MainActivity : Activity() {
                 displayProfiles.switchTo(profile.key)
                 applyDisplaySettings()
                 dialog.dismiss()
-                showHome()
+                openProfileStartPage()
             },LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd = dp(8) })
             actions.addView(button(if(active) "Edit" else "Use & Edit") {
                 displayProfiles.switchTo(profile.key)
@@ -488,6 +518,7 @@ class MainActivity : Activity() {
         }
         body.addView(label("Edit Profile",25f,cyan))
         action("‹ All Profiles") { dialog.dismiss(); showProfileList() }
+        action("Edit Name, Start Page & Display") { openProfileEditor(false,dialog) }
         body.addView(label("Browser Profiles",18f,cyan))
         body.addView(label("Active profile: " + displayProfiles.active.name,16f,Color.WHITE))
         val localId = label("Browser Profile ID:\n" + displayProfiles.active.id,14f,Color.WHITE)
@@ -620,7 +651,7 @@ class MainActivity : Activity() {
                     type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
                 },"Share page"))
         }
-        body.addView(label("Mini Browser 2.1",13f))
+        body.addView(label("Mini Browser 2.2",13f))
         action("Save & Close") { dialog.dismiss(); showProfileList() }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
