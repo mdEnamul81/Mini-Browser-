@@ -9,8 +9,8 @@ android {
         applicationId = "com.minibrowser.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 13
-        versionName = "2.3-standard"
+        versionCode = 14
+        versionName = "2.4-standard"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

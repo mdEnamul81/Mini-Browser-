@@ -313,23 +313,19 @@ class MainActivity : Activity() {
         if (VpnState.proxyRequired || VpnState.busy || VpnState.online) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Google Account")
-                .setMessage("For account creation, use your normal connection. Mini Browser proxy is not applied to external browsers. Disconnect the proxy yourself before opening Google.")
+                .setMessage("Use Direct Mode for normal Google account creation. Disconnect the proxy before continuing.")
                 .setPositiveButton("OK", null).show()
             return
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Create Google Account")
-            .setMessage("Open Google's official signup page in your normal browser? You will complete Google's verification there. Mini Browser will not collect your password or verification code.")
+            .setMessage("Open Google's official signup page inside Mini Browser. Google may require verification or a supported browser. No security checks are bypassed.")
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Open browser") { _, _ ->
-                if (VpnState.proxyRequired || VpnState.busy || VpnState.online) {
-                    Toast.makeText(this, "Disconnect the proxy before opening Google", Toast.LENGTH_LONG).show()
-                } else try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.google.com/signup"))
-                    intent.addCategory(Intent.CATEGORY_BROWSABLE)
-                    startActivity(intent)
-                } catch (_: android.content.ActivityNotFoundException) {
-                    Toast.makeText(this, "Install or enable a supported browser", Toast.LENGTH_LONG).show()
+            .setPositiveButton("Continue") { _, _ ->
+                if (VpnState.canBrowse && !VpnState.proxyRequired && !VpnState.busy && !VpnState.online) {
+                    browser.loadUrl("https://accounts.google.com/signup")
+                } else {
+                    Toast.makeText(this, "Direct Mode is required", Toast.LENGTH_LONG).show()
                 }
             }.show()
     }
@@ -682,7 +678,7 @@ class MainActivity : Activity() {
                     type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
                 },"Share page"))
         }
-        body.addView(label("Mini Browser 2.3",13f))
+        body.addView(label("Mini Browser 2.4",13f))
         action("Save & Close") { dialog.dismiss(); showProfileList() }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
