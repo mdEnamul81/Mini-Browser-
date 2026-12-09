@@ -22,10 +22,11 @@ class MainActivity : Activity() {
     private var lastBrowseAllowed = true
     private var lastProxyMode = false
     private lateinit var modeLabel: TextView
-    private val displayProfiles by lazy { BrowserDisplayProfiles(this) {}
-    private val profilePrefs get() = displayProfiles.displayPrefs() 
-    private var activeProfile: AntiDetectProfile? = null     
+    private val displayProfiles by lazy { BrowserDisplayProfiles(this) }
+    private val profilePrefs get() = displayProfiles.displayPrefs()
+    private var activeProfile: AntiDetectProfile? = null
     private lateinit var profileStore: AntiDetectProfileStore
+
     private val vpnListener: () -> Unit = {
         if (::browser.isInitialized) {
             val allowed = VpnState.canBrowse
@@ -46,9 +47,10 @@ class MainActivity : Activity() {
     private val home = "https://www.google.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState) profileStore = AntiDetectProfileStore(this)
+        super.onCreate(savedInstanceState)
+        profileStore = AntiDetectProfileStore(this)
         activeProfile = profileStore.getActive()
-        // Keep the app content below Android's status bar; never draw the URL field underneath it.
+
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         window.statusBarColor = Color.rgb(7, 18, 43)
         window.navigationBarColor = Color.rgb(7, 18, 43)
@@ -68,7 +70,6 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(4, 12, 30))
-            // Apply system bar insets so controls never overlap the Android status/navigation bars.
             setOnApplyWindowInsetsListener { view, insets ->
                 view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
                 insets
@@ -96,17 +97,17 @@ class MainActivity : Activity() {
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val uri = request?.url ?: return false
-                    return handleNavigation(uri, request.isForMainFrame)
-                }
-                               override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
                     activeProfile?.let { profile ->
                         view?.evaluateJavascript(FingerprintEngine.generateScript(profile), null)
                     }
                 }
-                 @Deprecated("Legacy WebView navigation")
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    return handleNavigation(uri, request.isForMainFrame)
+                }
+                @Deprecated("Legacy WebView navigation")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
                     return if (url == null) true else handleNavigation(Uri.parse(url), true)
                 }
@@ -147,7 +148,6 @@ class MainActivity : Activity() {
         column.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
 
-        // Compact floating shortcut rail, similar to the supplied ANP Browser recording.
         val rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -252,7 +252,7 @@ class MainActivity : Activity() {
         } else launchProxy(profile)
     }
 
-        @Deprecated("Android VPN permission result")
+    @Deprecated("Android VPN permission result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 101) {
@@ -349,349 +349,4 @@ class MainActivity : Activity() {
     private fun applyDisplaySettings() {
         if (!::browser.isInitialized) return
         val wide = profilePrefs.getBoolean("wide_layout", false)
-        browser.settings.useWideViewPort = true
-        browser.settings.loadWithOverviewMode = wide
-        browser.settings.builtInZoomControls = wide
-        browser.settings.displayZoomControls = false
-        browser.settings.textZoom = profilePrefs.getInt("text_zoom", 100).coerceIn(75, 150)
-        // Display settings only. Do not override device identifiers or user agent.
-    }
-
-    private fun clearLocalHistory() {
-        if (::browser.isInitialized) {
-            browser.clearHistory()
-            browser.clearCache(true)
-            browser.clearFormData()
-        }
-    }
-
-    private fun profileLocale(): java.util.Locale =
-        java.util.Locale.forLanguageTag(profilePrefs.getString("clock_language", "en") ?: "en")
-
-    private fun profileClock(): String {
-        val id = profilePrefs.getString("clock_zone", "System") ?: "System"
-        val zone = if (id == "System") java.util.TimeZone.getDefault() else java.util.TimeZone.getTimeZone(id)
-        val fmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy  HH:mm z", profileLocale())
-        fmt.timeZone = zone
-        return fmt.format(java.util.Date()) + "\nDisplay zone: " + zone.id
-    }
-
-    private fun chooseDisplayZone() {
-        val ids = listOf("System") + java.util.TimeZone.getAvailableIDs().filter { it.contains('/') }.sorted()
-        val current = profilePrefs.getString("clock_zone", "System")
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Time Zone (display only)")
-            .setSingleChoiceItems(ids.toTypedArray(), ids.indexOf(current).coerceAtLeast(0)) { d, i ->
-                profilePrefs.edit().putString("clock_zone", ids[i]).apply()
-                d.dismiss(); showMenu()
-            }.setNegativeButton("Cancel") { _, _ -> showMenu() }.show()
-    }
-
-    private fun editProfileName(create: Boolean, parent: android.app.Dialog) {
-        val input = EditText(this).apply {
-            hint = "Profile name"
-            setSingleLine(true)
-            filters = arrayOf(android.text.InputFilter.LengthFilter(60))
-            if (!create) setText(displayProfiles.active.name)
-        }
-        val editor = android.app.AlertDialog.Builder(this)
-            .setTitle(if (create) "Create New Profile" else "Rename Profile")
-            .setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", null).create()
-        editor.setOnShowListener {
-            editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val name = input.text.toString()
-                val ok = if (create) displayProfiles.create(name) else displayProfiles.rename(name)
-                if (!ok) input.error = "Enter a name (maximum 50 profiles)"
-                else {
-                    applyDisplaySettings()
-                    editor.dismiss(); parent.dismiss(); showMenu()
-                }
-            }
-        }
-        editor.show()
-    }
-
-    private fun openProfileEditor(create: Boolean, parent: android.app.Dialog) {
-        val p = profilePrefs
-        val initial = if(create) ProfileEditorValues("","","System","en",false,100)
-        else ProfileEditorValues(displayProfiles.active.name,p.getString("start_page","") ?: "",
-            p.getString("clock_zone","System") ?: "System",p.getString("clock_language","en") ?: "en",
-            p.getBoolean("wide_layout",false),p.getInt("text_zoom",100))
-        ProfileEditorDialog(this,initial,create) { values ->
-            val saved = if(create) displayProfiles.create(values.name) else displayProfiles.rename(values.name)
-            if(saved) {
-                profilePrefs.edit().putString("start_page",values.startPage)
-                    .putString("clock_zone",values.clockZone).putString("clock_language",values.clockLanguage)
-                    .putBoolean("wide_layout",values.wideLayout).putInt("text_zoom",values.textZoom).apply()
-                applyDisplaySettings()
-                parent.dismiss()
-                showProfileList()
-            }
-            saved
-        }.show()
-    }
-
-    private fun openProfileStartPage() {
-        val url = profilePrefs.getString("start_page","") ?: ""
-        if(url.isBlank()) showHome()
-        else if(VpnState.canBrowse) navigate(url)
-        else {
-            showHome()
-            Toast.makeText(this,"Proxy not verified; browsing blocked",Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun showProfileList() {
-        val bg = Color.rgb(10,17,30)
-        val muted = Color.rgb(168,186,208)
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18),dp(24),dp(18),dp(24))
-            setBackgroundColor(bg)
-        }
-        fun textLabel(value: String, size: Float, color: Int) = TextView(this).apply {
-            text = value; textSize = size; setTextColor(color)
-            setPadding(0,dp(4),0,dp(4))
-        }
-        fun button(value: String, action: () -> Unit) = Button(this).apply {
-            text = value; isAllCaps = false; setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.rgb(68,62,145)); cornerRadius = dp(10).toFloat()
-            }
-            setOnClickListener { action() }
-        }
-        body.addView(textLabel("Browser Profiles",25f,Color.WHITE))
-        body.addView(textLabel(displayProfiles.all().size.toString() + " configured · Local display preferences",13f,muted))
-        body.addView(button("+ New Profile") {
-            openProfileEditor(true,dialog)
-        },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(12); bottomMargin = dp(12) })
-        for (profile in displayProfiles.all()) {
-            val active = profile.key == displayProfiles.active.key
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14),dp(12),dp(14),dp(12))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.rgb(20,31,49))
-                    setStroke(dp(1), if (active) Color.rgb(43,174,141) else Color.rgb(48,65,89))
-                    cornerRadius = dp(14).toFloat()
-                }
-            }
-            card.addView(textLabel(profile.name,18f,Color.WHITE))
-            card.addView(textLabel(if(active) "● Active" else "Saved profile",13f,
-                if(active) Color.rgb(85,222,160) else muted))
-            card.addView(textLabel("Local display profile",12f,muted))
-            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(button(if(active) "Open" else "Use Profile") {
-                displayProfiles.switchTo(profile.key)
-                applyDisplaySettings()
-                dialog.dismiss()
-                openProfileStartPage()
-            },LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd = dp(8) })
-            actions.addView(button(if(active) "Edit" else "Use & Edit") {
-                displayProfiles.switchTo(profile.key)
-                applyDisplaySettings()
-                dialog.dismiss()
-                showMenu()
-            },LinearLayout.LayoutParams(0,dp(44),1f))
-            card.addView(actions)
-            body.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
-        }
-        body.addView(textLabel("Profiles share website sessions and network settings. They do not change device identity.",13f,muted))
-        body.addView(button("VPN / Proxy Settings") { dialog.dismiss(); ProxyPanel(this).show() },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(8) })
-        body.addView(button("Close") { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin = dp(8) })
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(bg); addView(body,android.view.ViewGroup.LayoutParams(-1,-2))
-        }
-        dialog.setContentView(scroll)
-        dialog.window?.statusBarColor = bg
-        dialog.window?.navigationBarColor = bg
-        dialog.show()
-    }
-
-    private fun showMenu() {
-        val bg = Color.rgb(11,17,36)
-        val cyan = Color.rgb(52,193,243)
-        val muted = Color.rgb(170,184,208)
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20),dp(18),dp(20),dp(24))
-            setBackgroundColor(bg)
-        }
-        fun label(t: String, size: Float = 14f, color: Int = muted): TextView =
-            TextView(this).apply { text = t; textSize = size; setTextColor(color); setPadding(0,dp(8),0,dp(8)) }
-        fun action(t: String, run: () -> Unit) {
-            val v = Button(this).apply {
-                text = t; isAllCaps = false; setTextColor(Color.WHITE)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.rgb(19,35,61)); setStroke(dp(1),Color.rgb(32,89,127)); cornerRadius = dp(10).toFloat()
-                }
-                setOnClickListener { run() }
-            }
-            body.addView(v,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin = dp(8) })
-        }
-        body.addView(label("Edit Profile",25f,cyan))
-        action("‹ All Profiles") { dialog.dismiss(); showProfileList() }
-        action("Edit Name, Start Page & Display") { openProfileEditor(false,dialog) }
-        body.addView(label("Browser Profiles",18f,cyan))
-        body.addView(label("Active profile: " + displayProfiles.active.name,16f,Color.WHITE))
-        val localId = label("Browser Profile ID:\n" + displayProfiles.active.id,14f,Color.WHITE)
-        localId.setTextIsSelectable(true)
-        body.addView(localId)
-        body.addView(label("Local display preferences only. Profiles share website sessions and do not change phone identifiers, browser fingerprints, network identity or cookies."))
-        action("Create New Profile") { editProfileName(true,dialog) }
-        action("Switch Profile") {
-            val profiles = displayProfiles.all()
-            android.app.AlertDialog.Builder(this).setTitle("Switch Profile")
-                .setSingleChoiceItems(profiles.map { it.name }.toTypedArray(),
-                    profiles.indexOfFirst { it.key == displayProfiles.active.key }) { d,i ->
-                    displayProfiles.switchTo(profiles[i].key)
-                    applyDisplaySettings()
-                    d.dismiss(); dialog.dismiss(); showMenu()
-                }.setNegativeButton("Cancel",null).show()
-        }
-        action("Rename Profile") { editProfileName(false,dialog) }
-        action("Generate New Profile ID") {
-            android.app.AlertDialog.Builder(this).setTitle("Change local profile ID?")
-                .setMessage("Only the local label ID changes. Existing website sessions and settings stay the same.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Generate") { _,_ ->
-                    displayProfiles.regenerateId()
-                    localId.text = "Browser Profile ID:\n" + displayProfiles.active.id
-                    Toast.makeText(this,"Local profile ID saved",Toast.LENGTH_SHORT).show()
-                }.show()
-        }
-        action("Delete Profile") {
-            if (displayProfiles.all().size <= 1) {
-                Toast.makeText(this,"Keep at least one profile",Toast.LENGTH_SHORT).show()
-            } else android.app.AlertDialog.Builder(this).setTitle("Delete this display profile?")
-                .setMessage("Only this profile's saved display preferences will be removed.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
-                    displayProfiles.deleteActive()
-                    applyDisplaySettings()
-                    dialog.dismiss(); showMenu()
-                }.show()
-        }
-        body.addView(label("Changes are saved automatically."))
-        body.addView(label("Connection",18f,cyan))
-        val connection = label(VpnState.title + "\n" + VpnState.detail)
-        body.addView(connection)
-        val refresh: () -> Unit = { connection.text = VpnState.title + "\n" + VpnState.detail }
-        action("VPN / Proxy Profiles") { dialog.dismiss(); ProxyPanel(this).show() }
-        action("Check IP in Browser") { dialog.dismiss(); openIpCheck() }
-        body.addView(label("Clock & Language",18f,cyan))
-        body.addView(label(profileClock(),16f,Color.WHITE))
-        body.addView(label("Clock and date display only. Websites and the Android system retain their actual time zone and language."))
-        action("Choose Time Zone") { dialog.dismiss(); chooseDisplayZone() }
-        action("Clock Language") {
-            val tags = arrayOf("en","bn","ru","de","fr","es","ar","hi")
-            val labels = arrayOf("English","বাংলা","Русский","Deutsch","Français","Español","العربية","हिन्दी")
-            val selected = tags.indexOf(profilePrefs.getString("clock_language","en")).coerceAtLeast(0)
-            android.app.AlertDialog.Builder(this).setTitle("Clock language")
-                .setSingleChoiceItems(labels,selected) { d,i ->
-                    profilePrefs.edit().putString("clock_language",tags[i]).apply()
-                    d.dismiss(); dialog.dismiss(); showMenu()
-                }.setNegativeButton("Cancel",null).show()
-        }
-        body.addView(label("Device Information",18f,cyan))
-        body.addView(label("Manufacturer: " + android.os.Build.MANUFACTURER +
-            "\nModel: " + android.os.Build.MODEL +
-            "\nAndroid: " + android.os.Build.VERSION.RELEASE +
-            "\nSystem time zone: " + java.util.TimeZone.getDefault().id +
-            "\nSystem language: " + java.util.Locale.getDefault().displayLanguage))
-        body.addView(label("Actual device information. No device identity or fingerprint is modified."))
-        body.addView(label("Browser Display",18f,cyan))
-        val layout = Switch(this).apply {
-            text = "Wide page layout & zoom"; setTextColor(Color.WHITE)
-            isChecked = profilePrefs.getBoolean("wide_layout",false)
-            setOnCheckedChangeListener { _,checked ->
-                profilePrefs.edit().putBoolean("wide_layout",checked).apply()
-                applyDisplaySettings()
-            }
-        }
-        body.addView(layout)
-        val zoomText = label("Text size: " + profilePrefs.getInt("text_zoom",100) + "%")
-        body.addView(zoomText)
-        body.addView(SeekBar(this).apply {
-            max = 75; progress = profilePrefs.getInt("text_zoom",100).coerceIn(75,150)-75
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    val percent = value+75
-                    zoomText.text = "Text size: " + percent + "%"
-                    if (fromUser) {
-                        profilePrefs.edit().putInt("text_zoom",percent).apply()
-                        applyDisplaySettings()
-                    }
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
-            })
-        })
-        body.addView(label("Privacy",18f,cyan))
-        body.addView(label("Website location access: Blocked\nProxy mode blocks browsing when the VPN is not verified."))
-        val cleanup = Switch(this).apply {
-            text = "Clear local history and cache on close"; setTextColor(Color.WHITE)
-            isChecked = profilePrefs.getBoolean("clear_local_on_exit",false)
-            setOnCheckedChangeListener { _,checked ->
-                profilePrefs.edit().putBoolean("clear_local_on_exit",checked).apply()
-            }
-        }
-        body.addView(cleanup)
-        body.addView(label("Also clears local history and cache on the next launch. This is not a separate incognito profile and does not hide activity from websites."))
-        action("Clear History & Cache") {
-            android.app.AlertDialog.Builder(this).setTitle("Clear history and cache?")
-                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
-                    clearLocalHistory()
-                    Toast.makeText(this,"Local browsing data cleared",Toast.LENGTH_SHORT).show()
-                }.show()
-        }
-        action("Clear Cookies & Site Data") {
-            android.app.AlertDialog.Builder(this).setTitle("Clear cookies and site data?")
-                .setMessage("This signs you out of websites in Mini Browser.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
-                    browser.stopLoading()
-                    android.webkit.WebStorage.getInstance().deleteAllData()
-                    CookieManager.getInstance().removeAllCookies {
-                        CookieManager.getInstance().flush()
-                        Toast.makeText(this,"Cookies and site data cleared",Toast.LENGTH_SHORT).show()
-                    }
-                    showHome()
-                }.show()
-        }
-        action("Home") { dialog.dismiss(); showHome() }
-        action("Share Page") {
-            val url = browser.url ?: ""
-            if (url.startsWith("https://") || url.startsWith("http://"))
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
-                },"Share page"))
-        }
-        body.addView(label("Mini Browser 2.2",13f))
-        action("Save & Close") { dialog.dismiss(); showProfileList() }
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
-        }
-        dialog.setContentView(scroll)
-        dialog.window?.statusBarColor = bg
-        dialog.window?.navigationBarColor = bg
-        VpnState.listeners.add(refresh)
-        dialog.setOnDismissListener { VpnState.listeners.remove(refresh) }
-        dialog.show()
-    }
-
-    @Deprecated("Deprecated in Android API")
-    override fun onBackPressed() {
-        if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else showHome()
-    }
-
-    override fun onDestroy() {
-        VpnState.listeners.remove(vpnListener)
-        if (::browser.isInitialized) {
-            if (isFinishing && profilePrefs.getBoolean("clear_local_on_exit",false)) clearLocalHistory()
-            browser.destroy()
-        }
-        super.onDestroy()
-    }
-}
+        browser.sett
