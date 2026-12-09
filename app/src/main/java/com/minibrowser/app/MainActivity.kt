@@ -97,7 +97,13 @@ class MainActivity : Activity() {
                     val uri = request?.url ?: return false
                     return handleNavigation(uri, request.isForMainFrame)
                 }
-                @Deprecated("Legacy WebView navigation")
+                               override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    activeProfile?.let { profile ->
+                        view?.evaluateJavascript(FingerprintEngine.generateScript(profile), null)
+                    }
+                }
+                 @Deprecated("Legacy WebView navigation")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
                     return if (url == null) true else handleNavigation(Uri.parse(url), true)
                 }
@@ -243,7 +249,7 @@ class MainActivity : Activity() {
         } else launchProxy(profile)
     }
 
-    @Deprecated("Android VPN permission result")
+        @Deprecated("Android VPN permission result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 101) {
@@ -261,6 +267,14 @@ class MainActivity : Activity() {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         } catch (_: Exception) {
             VpnState.publish("Error", "Could not start VPN service", false, false)
+        }
+    }
+
+    private fun applyProfileSettings(p: AntiDetectProfile) {
+        if (::browser.isInitialized) {
+            browser.settings.userAgentString = p.userAgent
+            browser.settings.setGeolocationEnabled(p.geolocation != "Block")
+            browser.reload()
         }
     }
 
