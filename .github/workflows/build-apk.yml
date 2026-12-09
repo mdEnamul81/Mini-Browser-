@@ -2,7 +2,7 @@ name: Build Mini Browser APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, standard-account-v2.3 ]
 permissions:
   contents: read
 jobs:

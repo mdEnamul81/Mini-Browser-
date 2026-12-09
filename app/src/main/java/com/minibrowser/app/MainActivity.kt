@@ -231,6 +231,7 @@ class MainActivity : Activity() {
           <a class="shortcut" href="https://mail.google.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M4 13 12 19V39H6a2 2 0 0 1-2-2z"/><path fill="#34A853" d="M36 19 44 13V37a2 2 0 0 1-2 2h-6z"/><path fill="#EA4335" d="M12 10 24 19 36 10V20L24 29 12 20z"/><path fill="#C5221F" d="M4 13V11c0-4 4-5 7-3l1 2v10z"/><path fill="#FBBC04" d="m36 10 1-2c3-2 7-1 7 3v2l-8 7z"/></svg></span><span>Gmail</span></a>
           <a class="shortcut" href="https://www.instagram.com/"><span class="shortcut-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="ig" cx="25%" cy="100%" r="120%"><stop stop-color="#FEDA75"/><stop offset=".35" stop-color="#FA7E1E"/><stop offset=".62" stop-color="#D62976"/><stop offset="1" stop-color="#4F5BD5"/></radialGradient></defs><rect x="2" y="2" width="44" height="44" rx="13" fill="url(#ig)"/><rect x="11" y="11" width="26" height="26" rx="8" fill="none" stroke="white" stroke-width="3"/><circle cx="24" cy="24" r="6.5" fill="none" stroke="white" stroke-width="3"/><circle cx="33" cy="15.5" r="1.8" fill="white"/></svg></span><span>Instagram</span></a>
         </div>
+        <div style="margin-top:24px"><a href="mini://google-account" style="display:inline-block;color:#b7e9ff;text-decoration:none;border:1px solid #387797;border-radius:12px;padding:12px 16px;font-size:14px">Create Google Account</a></div>
         <div class="hint">Fast · Simple · Private browsing</div></div></body></html>
     """.trimIndent()
 
@@ -292,6 +293,10 @@ class MainActivity : Activity() {
     }
 
     private fun handleNavigation(uri: Uri, mainFrame: Boolean): Boolean {
+        if (uri.scheme == "mini" && uri.host == "google-account") {
+            if (mainFrame) openGoogleAccount()
+            return true
+        }
         if (uri.scheme == "mini" && uri.host == "search") {
             if (mainFrame) navigate(uri.getQueryParameter("q") ?: "")
             return true
@@ -302,6 +307,31 @@ class MainActivity : Activity() {
             return true
         }
         return false
+    }
+
+    private fun openGoogleAccount() {
+        if (VpnState.proxyRequired || VpnState.busy || VpnState.online) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Google Account")
+                .setMessage("For account creation, use your normal connection. Mini Browser proxy is not applied to external browsers. Disconnect the proxy yourself before opening Google.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Create Google Account")
+            .setMessage("Open Google's official signup page in your normal browser? You will complete Google's verification there. Mini Browser will not collect your password or verification code.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open browser") { _, _ ->
+                if (VpnState.proxyRequired || VpnState.busy || VpnState.online) {
+                    Toast.makeText(this, "Disconnect the proxy before opening Google", Toast.LENGTH_LONG).show()
+                } else try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.google.com/signup"))
+                    intent.addCategory(Intent.CATEGORY_BROWSABLE)
+                    startActivity(intent)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, "Install or enable a supported browser", Toast.LENGTH_LONG).show()
+                }
+            }.show()
     }
 
     fun openIpCheck() {
@@ -564,6 +594,7 @@ class MainActivity : Activity() {
         val refresh: () -> Unit = { connection.text = VpnState.title + "\n" + VpnState.detail }
         action("VPN / Proxy Profiles") { dialog.dismiss(); ProxyPanel(this).show() }
         action("Check IP in Browser") { dialog.dismiss(); openIpCheck() }
+        action("Create Google Account") { dialog.dismiss(); openGoogleAccount() }
         body.addView(label("Clock & Language",18f,cyan))
         body.addView(label(profileClock(),16f,Color.WHITE))
         body.addView(label("Clock and date display only. Websites and the Android system retain their actual time zone and language."))
@@ -651,7 +682,7 @@ class MainActivity : Activity() {
                     type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
                 },"Share page"))
         }
-        body.addView(label("Mini Browser 2.2",13f))
+        body.addView(label("Mini Browser 2.3",13f))
         action("Save & Close") { dialog.dismiss(); showProfileList() }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
