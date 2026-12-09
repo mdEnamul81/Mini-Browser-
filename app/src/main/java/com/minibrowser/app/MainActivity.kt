@@ -103,10 +103,27 @@ class MainActivity : Activity() {
                         view?.evaluateJavascript(FingerprintEngine.generateScript(profile), null)
                     }
                 }
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
+                    
+                    val isGoogleAuth = uri.host?.contains("google.com") == true && 
+                        (uri.path?.contains("signup") == true || 
+                         uri.path?.contains("login") == true || 
+                         uri.path?.contains("ServiceLogin") == true ||
+                         uri.path?.contains("account") == true)
+
+                    if (isGoogleAuth) {
+                        try {
+                            val customTabsIntent = androidx.browser.customtabs.CustomTabsIntent.Builder().build()
+                            customTabsIntent.launchUrl(this@MainActivity, uri)
+                        } catch (e: Exception) {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        }
+                        return true
+                    }
+
                     return handleNavigation(uri, request.isForMainFrame)
-                }
+                                }
                 @Deprecated("Legacy WebView navigation")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
                     return if (url == null) true else handleNavigation(Uri.parse(url), true)
