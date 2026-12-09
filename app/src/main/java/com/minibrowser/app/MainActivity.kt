@@ -349,20 +349,6 @@ class MainActivity : Activity() {
     private fun applyDisplaySettings() {
         if (!::browser.isInitialized) return
         val wide = profilePrefs.getBoolean("wide_layout", false)
-        val target = when {
-            value.startsWith("https://", true) || value.startsWith("http://", true) -> value
-            value.none { it.isWhitespace() } &&
-                (value.substringBefore('/').substringBefore(':').contains('.') ||
-                    value.startsWith("localhost")) -> "https://" + value
-            else -> "https://www.google.com/search?q=" + Uri.encode(value)
-        }
-        if (VpnState.canBrowse) browser.loadUrl(target)
-        else Toast.makeText(this, "Proxy not verified; browsing blocked", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun applyDisplaySettings() {
-        if (!::browser.isInitialized) return
-        val wide = profilePrefs.getBoolean("wide_layout", false)
         browser.settings.useWideViewPort = true
         browser.settings.loadWithOverviewMode = wide
         browser.settings.builtInZoomControls = wide
@@ -430,7 +416,7 @@ class MainActivity : Activity() {
         body.addView(button("+ New Profile") {
             val newProfile = AntiDetectProfile()
             ProfileEditorDialog(this, newProfile) { p ->
-                    profileStore.save(p)
+                profileStore.save(p)
                 profileStore.setActive(p.id)
                 activeProfile = p
                 applyProfileSettings(p)
@@ -510,3 +496,86 @@ class MainActivity : Activity() {
                     setColor(Color.rgb(19,35,61)); setStroke(dp(1),Color.rgb(32,89,127)); cornerRadius = dp(10).toFloat()
                 }
                 setOnClickListener { run() }
+            }
+            body.addView(v,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin = dp(8) })
+        }
+        body.addView(label("Settings",25f,cyan))
+        action("‹ All Profiles") { dialog.dismiss(); showProfileList() }
+        body.addView(label("Browser Profiles",18f,cyan))
+        body.addView(label("Active profile: " + displayProfiles.active.name,16f,Color.WHITE))
+        val localId = label("Browser Profile ID:\n" + displayProfiles.active.id,14f,Color.WHITE)
+        localId.setTextIsSelectable(true)
+        body.addView(localId)
+        body.addView(label("Connection",18f,cyan))
+        val connection = label(VpnState.title + "\n" + VpnState.detail)
+        body.addView(connection)
+        val refresh: () -> Unit = { connection.text = VpnState.title + "\n" + VpnState.detail }
+        action("VPN / Proxy Profiles") { dialog.dismiss(); ProxyPanel(this).show() }
+        action("Check IP in Browser") { dialog.dismiss(); openIpCheck() }
+        body.addView(label("Browser Display",18f,cyan))
+        val layout = Switch(this).apply {
+            text = "Wide page layout & zoom"; setTextColor(Color.WHITE)
+            isChecked = profilePrefs.getBoolean("wide_layout",false)
+            setOnCheckedChangeListener { _,checked ->
+                profilePrefs.edit().putBoolean("wide_layout",checked).apply()
+                applyDisplaySettings()
+            }
+        }
+        body.addView(layout)
+        body.addView(label("Privacy",18f,cyan))
+        val cleanup = Switch(this).apply {
+            text = "Clear local history and cache on close"; setTextColor(Color.WHITE)
+            isChecked = profilePrefs.getBoolean("clear_local_on_exit",false)
+            setOnCheckedChangeListener { _,checked ->
+                profilePrefs.edit().putBoolean("clear_local_on_exit",checked).apply()
+            }
+        }
+        body.addView(cleanup)
+        action("Clear Cookies & Site Data") {
+            android.app.AlertDialog.Builder(this).setTitle("Clear cookies and site data?")
+                .setMessage("This signs you out of websites in Mini Browser.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ ->
+                    browser.stopLoading()
+                    android.webkit.WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies {
+                        CookieManager.getInstance().flush()
+                        Toast.makeText(this,"Cookies and site data cleared",Toast.LENGTH_SHORT).show()
+                    }
+                    showHome()
+                }.show()
+        }
+        action("Home") { dialog.dismiss(); showHome() }
+        action("Share Page") {
+            val url = browser.url ?: ""
+            if (url.startsWith("https://") || url.startsWith("http://"))
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT,url)
+                },"Share page"))
+        }
+        body.addView(label("Mini Browser 2.1",13f))
+        action("Close") { dialog.dismiss() }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg); addView(body, android.view.ViewGroup.LayoutParams(-1,-2))
+        }
+        dialog.setContentView(scroll)
+        dialog.window?.statusBarColor = bg
+        dialog.window?.navigationBarColor = bg
+        VpnState.listeners.add(refresh)
+        dialog.setOnDismissListener { VpnState.listeners.remove(refresh) }
+        dialog.show()
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onBackPressed() {
+        if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else showHome()
+    }
+
+    override fun onDestroy() {
+        VpnState.listeners.remove(vpnListener)
+        if (::browser.isInitialized) {
+            if (isFinishing && profilePrefs.getBoolean("clear_local_on_exit",false)) clearLocalHistory()
+            browser.destroy()
+        }
+        super.onDestroy()
+    }
+}
