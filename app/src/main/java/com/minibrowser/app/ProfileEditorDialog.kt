@@ -1,152 +1,138 @@
 package com.minibrowser.app
 
 import android.app.AlertDialog
-import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
+import android.view.Gravity
 import android.view.View
 import android.widget.*
-import java.util.TimeZone
 
-/** Edits local presentation preferences; never changes website identity or network headers. */
-internal data class ProfileEditorValues(
-    val name: String,
-    val startPage: String,
-    val clockZone: String,
-    val clockLanguage: String,
-    val wideLayout: Boolean,
-    val textZoom: Int
-)
-
-internal class ProfileEditorDialog(
-    private val ctx: Context,
-    private val initial: ProfileEditorValues,
-    private val creating: Boolean,
-    private val onSave: (ProfileEditorValues) -> Boolean
+class ProfileEditorDialog(
+    private val activity: MainActivity,
+    private var profile: AntiDetectProfile,
+    private val onSave: (AntiDetectProfile) -> Unit
 ) {
+    private val ctx = activity
     private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
-    private fun background() = GradientDrawable().apply {
-        setColor(Color.rgb(245,245,247))
-        setStroke(dp(1),Color.rgb(220,225,231))
-        cornerRadius = dp(10).toFloat()
+    private fun bg(color: Int = Color.parseColor("#F5F5F7"), stroke: Int = Color.parseColor("#E0E0E0")) =
+        GradientDrawable().apply { setColor(color); setStroke(dp(1), stroke); cornerRadius = dp(8).toFloat() }
+    private fun label(text: String) = TextView(ctx).apply {
+        this.text = text; textSize = 14f; setTextColor(Color.parseColor("#333333"))
+        setPadding(0, dp(16), 0, dp(8))
     }
+    private fun dropdown(text: String, onClick: () -> Unit) = TextView(ctx).apply {
+        this.text = text; textSize = 16f; setTextColor(Color.BLACK)
+        setPadding(dp(12), dp(14), dp(12), dp(14))
+        background = bg()
+        setCompoundDrawablesWithIntrinsicBounds(0, 0, android.R.drawable.arrow_down_float, 0)
+        setOnClickListener { onClick() }
+    }
+
     fun show() {
-        val dialog = android.app.Dialog(ctx,android.R.style.Theme_Material_Light_NoActionBar)
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
-            setPadding(dp(18),dp(12),dp(18),dp(24))
-        }
-        fun label(t: String, size: Float = 14f) = TextView(ctx).apply {
-            text = t; textSize = size; setTextColor(Color.rgb(38,44,55))
-            setPadding(0,dp(16),0,dp(8))
-        }
-        fun field(t: String, hintText: String) = EditText(ctx).apply {
-            setText(t); hint = hintText; setSingleLine(true)
-            setTextColor(Color.BLACK); setHintTextColor(Color.DKGRAY)
-            background = this@ProfileEditorDialog.background()
-            setPadding(dp(12),dp(12),dp(12),dp(12))
-        }
-        fun selection(t: String) = TextView(ctx).apply {
-            text = t; textSize = 16f; setTextColor(Color.BLACK)
-            background = this@ProfileEditorDialog.background()
-            setPadding(dp(12),dp(14),dp(12),dp(14))
-            setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.arrow_down_float,0)
-        }
-        root.addView(Button(ctx).apply {
-            text = "‹ Back"; isAllCaps = false
-            setOnClickListener { dialog.dismiss() }
-        })
-        root.addView(label(if(creating) "New profile" else "Edit profile",24f))
+        val dialog = android.app.Dialog(ctx, android.R.style.Theme_Material_Light_NoActionBar)
+        val root = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE); setPadding(dp(16), dp(16), dp(16), dp(24)) }
+        
+        val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(16)) }
+        header.addView(TextView(ctx).apply { text = "←"; textSize = 24f; setOnClickListener { dialog.dismiss() } })
+        header.addView(TextView(ctx).apply { text = "Edit profile"; textSize = 20f; setTypeface(null, android.graphics.Typeface.BOLD); setPadding(dp(16), 0, 0, 0) })
+        root.addView(header)
+
         root.addView(label("Profile name"))
-        val name = field(initial.name,"Profile name").apply {
-            filters = arrayOf(android.text.InputFilter.LengthFilter(60))
+        val nameInput = EditText(ctx).apply { setText(profile.name); background = bg(); setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        root.addView(nameInput)
+
+        root.addView(label("Operating System"))
+        val osView = dropdown(profile.os) {
+            val osList = arrayOf("Android", "Windows", "macOS", "Linux")
+            AlertDialog.Builder(ctx).setTitle("OS").setItems(osList) { _, i -> profile = profile.copy(os = osList[i]); osView.text = osList[i] }.show()
         }
-        root.addView(name)
-        root.addView(label("Device information"))
-        root.addView(label(android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
-            "\nAndroid " + android.os.Build.VERSION.RELEASE + "\nActual device information",14f).apply {
-            background = this@ProfileEditorDialog.background()
-            setPadding(dp(12),dp(12),dp(12),dp(12))
-        })
-        root.addView(label("Start page (optional HTTPS URL)"))
-        val start = field(initial.startPage,"https://example.com").apply {
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-        }
-        root.addView(start)
-        root.addView(label("Clock time zone — display only"))
-        var zone = initial.clockZone
-        val zoneView = selection(zone)
-        zoneView.setOnClickListener {
-            val options = listOf("System") + TimeZone.getAvailableIDs().filter { it.contains('/') }.sorted()
-            AlertDialog.Builder(ctx,android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("Display time zone").setSingleChoiceItems(options.toTypedArray(),options.indexOf(zone).coerceAtLeast(0)) { d,i ->
-                    zone = options[i]; zoneView.text = zone; d.dismiss()
-                }.setNegativeButton("Cancel",null).show()
-        }
-        root.addView(zoneView)
-        root.addView(label("Clock language — display only"))
-        val tags = arrayOf("en","bn","bg","ru","de","fr","es","ar","hi")
-        val languages = arrayOf("English","বাংলা","Български","Русский","Deutsch","Français","Español","العربية","हिन्दी")
-        var language = initial.clockLanguage
-        val languageView = selection(languages.getOrElse(tags.indexOf(language)) { language })
-        languageView.setOnClickListener {
-            AlertDialog.Builder(ctx,android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("Clock language").setSingleChoiceItems(languages,tags.indexOf(language).coerceAtLeast(0)) { d,i ->
-                    language = tags[i]; languageView.text = languages[i]; d.dismiss()
-                }.setNegativeButton("Cancel",null).show()
-        }
-        root.addView(languageView)
-        root.addView(label("Advanced settings",18f))
-        val wide = Switch(ctx).apply { text = "Wide layout and zoom"; setTextColor(Color.BLACK); isChecked = initial.wideLayout }
-        root.addView(wide)
-        var zoom = initial.textZoom.coerceIn(75,150)
-        val zoomLabel = label("Text size: " + zoom + "%")
-        root.addView(zoomLabel)
-        root.addView(SeekBar(ctx).apply {
-            max = 75; progress = zoom - 75
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?,value: Int,fromUser: Boolean) {
-                    zoom = value+75; zoomLabel.text = "Text size: " + zoom + "%"
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
-            })
-        })
-        root.addView(label("Profiles share website sessions. Device identifiers, website time zone, proxy and browser identity are unchanged.",12f))
-        val save = Button(ctx).apply {
-            text = if(creating) "SAVE PROFILE" else "UPDATE PROFILE"
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { setColor(Color.rgb(0,140,96)); cornerRadius = dp(10).toFloat() }
+        root.addView(osView)
+
+        root.addView(label("Device"))
+        val deviceCard = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = bg(); setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        deviceCard.addView(TextView(ctx).apply { text = "Fingerprint"; textSize = 16f; setTypeface(null, android.graphics.Typeface.BOLD) })
+        val fpText = TextView(ctx).apply { text = "Android • ${profile.cores} Cores •\n${profile.ram}GB RAM •\n${profile.width}x${profile.height}"; textSize = 14f; setTextColor(Color.GRAY); setPadding(0, dp(8), 0, dp(8)) }
+        deviceCard.addView(fpText)
+        val newFpBtn = TextView(ctx).apply {
+            text = "✣ New Fingerprint"; textSize = 14f; setTextColor(Color.parseColor("#00A86B")); setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#00A86B")); cornerRadius = dp(6).toFloat() }
             setOnClickListener {
-                val n = name.text.toString().trim()
-                val url = start.text.toString().trim()
-                if(n.isEmpty()) { name.error = "Enter a profile name"; return@setOnClickListener }
-                if(url.isNotEmpty()) {
-                    val uri = Uri.parse(url)
-                    if(!uri.scheme.equals("https",true) || uri.host.isNullOrBlank() || uri.userInfo != null || url.any { it.isWhitespace() }) {
-                        start.error = "Enter a valid HTTPS URL"; return@setOnClickListener
-                    }
-                }
-                if(onSave(ProfileEditorValues(n,url,zone,language,wide.isChecked,zoom))) dialog.dismiss()
-                else Toast.makeText(ctx,"Could not save profile (maximum 50)",Toast.LENGTH_SHORT).show()
+                profile = profile.copy(cores = listOf(4,8,12,16).random(), ram = listOf(4,8,16).random(), width = listOf(412, 390, 360).random(), height = listOf(915, 844, 800).random())
+                fpText.text = "Android • ${profile.cores} Cores •\n${profile.ram}GB RAM •\n${profile.width}x${profile.height}"
             }
         }
-        root.addView(save,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin = dp(18) })
-        val scroll = ScrollView(ctx).apply {
-            setBackgroundColor(Color.WHITE)
-            setOnApplyWindowInsetsListener { view,insets ->
-                view.setPadding(0,insets.systemWindowInsetTop,0,insets.systemWindowInsetBottom)
-                insets
-            }
-            addView(root)
+        deviceCard.addView(newFpBtn, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END })
+        root.addView(deviceCard)
+
+        root.addView(label("Proxy"))
+        val proxyCard = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = bg(); setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        proxyCard.addView(TextView(ctx).apply { text = "Connection type"; textSize = 14f; setTextColor(Color.GRAY) })
+        val rg = RadioGroup(ctx).apply { setPadding(0, dp(8), 0, dp(8)) }
+        val rbGologin = RadioButton(ctx).apply { text = "Built-in Proxy"; isChecked = true }
+        val rbCustom = RadioButton(ctx).apply { text = "Your proxy" }
+        val rbNone = RadioButton(ctx).apply { text = "Without proxy"; isChecked = profile.proxyId == null }
+        rg.addView(rbGologin); rg.addView(rbCustom); rg.addView(rbNone)
+        proxyCard.addView(rg)
+        root.addView(proxyCard)
+
+        root.addView(label("Timezone"))
+        val tzView = dropdown(profile.timezone) {
+            val tzList = arrayOf("Based on IP", "System timezone", "UTC (GMT+00:00)", "America/New_York (GMT-05:00)", "Asia/Dhaka (GMT+06:00)", "Asia/Tokyo (GMT+09:00)", "America/Los_Angeles (GMT-08:00)")
+            AlertDialog.Builder(ctx).setTitle("Timezone").setItems(tzList) { _, i -> 
+                val selected = tzList[i]
+                profile = profile.copy(timezone = selected.substringBefore(" ("))
+                tzView.text = selected
+            }.show()
         }
+        root.addView(tzView)
+
+        root.addView(label("WebRTC"))
+        val webrtcView = dropdown(profile.webrtc) {
+            val list = arrayOf("Based on IP", "Off", "Altered")
+            AlertDialog.Builder(ctx).setTitle("WebRTC").setItems(list) { _, i -> profile = profile.copy(webrtc = list[i]); webrtcView.text = list[i] }.show()
+        }
+        root.addView(webrtcView)
+
+        root.addView(label("Advanced settings"))
+        val advCard = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = bg(); setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        
+        fun addField(title: String, value: String, isEdit: Boolean = true, onText: ((String) -> Unit)? = null, isSwitch: Boolean = false, switchVal: Boolean = false, onSwitch: ((Boolean) -> Unit)? = null) {
+            advCard.addView(TextView(ctx).apply { text = title; textSize = 14f; setTextColor(Color.BLACK); setPadding(0, dp(8), 0, dp(4)) })
+            if (isSwitch) {
+                advCard.addView(Switch(ctx).apply { isChecked = switchVal; setOnCheckedChangeListener { _, b -> onSwitch?.invoke(b) } })
+            } else if (isEdit) {
+                advCard.addView(EditText(ctx).apply { setText(value); background = bg(); setPadding(dp(8), dp(8), dp(8), dp(8)); addTextChangedListener(object : android.text.TextWatcher {
+                    override fun afterTextChanged(s: android.text.Editable?) { onText?.invoke(s.toString()) }
+                    override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                    override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                }) })
+            }
+            advCard.addView(View(ctx).apply { setPadding(0, dp(8), 0, dp(8)) })
+        }
+
+        addField("Custom User-Agent", profile.userAgent, onText = { profile = profile.copy(userAgent = it) })
+        addField("Start Page", profile.startPage, onText = { profile = profile.copy(startPage = it) })
+        addField("Locale", profile.locale, onText = { profile = profile.copy(locale = it) })
+        addField("Canvas Fingerprint Noise", "", isSwitch = true, switchVal = profile.canvasNoise, onSwitch = { profile = profile.copy(canvasNoise = it) })
+        addField("WebGL Noise & Vendor Spoofing", "", isSwitch = true, switchVal = profile.webglNoise, onSwitch = { profile = profile.copy(webglNoise = it) })
+        addField("AudioContext Frequency Noise", "", isSwitch = true, switchVal = profile.audioNoise, onSwitch = { profile = profile.copy(audioNoise = it) })
+        addField("Do Not Track (DNT)", "", isSwitch = true, switchVal = profile.dnt, onSwitch = { profile = profile.copy(dnt = it) })
+        
+        root.addView(advCard)
+
+        val saveBtn = Button(ctx).apply {
+            text = "UPDATE PROFILE"; setTextColor(Color.WHITE); textSize = 16f
+            background = GradientDrawable().apply { setColor(Color.parseColor("#00A86B")); cornerRadius = dp(8).toFloat() }
+            setOnClickListener {
+                profile = profile.copy(name = nameInput.text.toString())
+                onSave(profile)
+                dialog.dismiss()
+            }
+        }
+        root.addView(saveBtn, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(24) })
+
+        val scroll = ScrollView(ctx).apply { addView(root) }
         dialog.setContentView(scroll)
-        dialog.window?.statusBarColor = Color.WHITE
-        dialog.window?.navigationBarColor = Color.WHITE
-        dialog.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            (if(android.os.Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
         dialog.show()
     }
 }
