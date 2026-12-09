@@ -16,16 +16,15 @@ class ProfileEditorDialog(
     private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
     private fun bg(color: Int = Color.parseColor("#F5F5F7"), stroke: Int = Color.parseColor("#E0E0E0")) =
         GradientDrawable().apply { setColor(color); setStroke(dp(1), stroke); cornerRadius = dp(8).toFloat() }
-    private fun label(text: String) = TextView(ctx).apply {
+    private fun label(text: String): TextView = TextView(ctx).apply {
         this.text = text; textSize = 14f; setTextColor(Color.parseColor("#333333"))
         setPadding(0, dp(16), 0, dp(8))
     }
-    private fun dropdown(text: String, onClick: () -> Unit) = TextView(ctx).apply {
+    private fun dropdown(text: String): TextView = TextView(ctx).apply {
         this.text = text; textSize = 16f; setTextColor(Color.BLACK)
         setPadding(dp(12), dp(14), dp(12), dp(14))
         background = bg()
         setCompoundDrawablesWithIntrinsicBounds(0, 0, android.R.drawable.arrow_down_float, 0)
-        setOnClickListener { onClick() }
     }
 
     fun show() {
@@ -42,9 +41,13 @@ class ProfileEditorDialog(
         root.addView(nameInput)
 
         root.addView(label("Operating System"))
-        val osView = dropdown(profile.os) {
+        val osView = dropdown(profile.os)
+        osView.setOnClickListener {
             val osList = arrayOf("Android", "Windows", "macOS", "Linux")
-            AlertDialog.Builder(ctx).setTitle("OS").setItems(osList) { _, i -> profile = profile.copy(os = osList[i]); osView.text = osList[i] }.show()
+            AlertDialog.Builder(ctx).setTitle("OS").setItems(osList) { _, i ->
+                profile = profile.copy(os = osList[i])
+                osView.text = osList[i]
+            }.show()
         }
         root.addView(osView)
 
@@ -76,7 +79,8 @@ class ProfileEditorDialog(
         root.addView(proxyCard)
 
         root.addView(label("Timezone"))
-        val tzView = dropdown(profile.timezone) {
+        val tzView = dropdown(profile.timezone)
+        tzView.setOnClickListener {
             val tzList = arrayOf("Based on IP", "System timezone", "UTC (GMT+00:00)", "America/New_York (GMT-05:00)", "Asia/Dhaka (GMT+06:00)", "Asia/Tokyo (GMT+09:00)", "America/Los_Angeles (GMT-08:00)")
             AlertDialog.Builder(ctx).setTitle("Timezone").setItems(tzList) { _, i -> 
                 val selected = tzList[i]
@@ -87,9 +91,13 @@ class ProfileEditorDialog(
         root.addView(tzView)
 
         root.addView(label("WebRTC"))
-        val webrtcView = dropdown(profile.webrtc) {
+        val webrtcView = dropdown(profile.webrtc)
+        webrtcView.setOnClickListener {
             val list = arrayOf("Based on IP", "Off", "Altered")
-            AlertDialog.Builder(ctx).setTitle("WebRTC").setItems(list) { _, i -> profile = profile.copy(webrtc = list[i]); webrtcView.text = list[i] }.show()
+            AlertDialog.Builder(ctx).setTitle("WebRTC").setItems(list) { _, i ->
+                profile = profile.copy(webrtc = list[i])
+                webrtcView.text = list[i]
+            }.show()
         }
         root.addView(webrtcView)
 
